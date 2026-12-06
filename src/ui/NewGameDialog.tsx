@@ -11,6 +11,8 @@ export interface NewGameChoice {
   mode: 'ai' | 'pvp';
   level: Level;
   color: ColorChoice;
+  /** false = partie libre (sans aide). Par défaut : partie coachée. */
+  coached?: boolean;
 }
 
 const LEVEL_TEXT: Record<Level, { text: string; badge: string }> = {
@@ -50,7 +52,7 @@ export function NewGameDialog({
 
   const summary =
     choice.mode === 'ai'
-      ? `${LEVELS[choice.level].label} · ${choice.color === 'white' ? 'Blancs' : choice.color === 'black' ? 'Noirs' : 'couleur au hasard'}`
+      ? `${LEVELS[choice.level].label} · ${choice.color === 'white' ? 'Blancs' : choice.color === 'black' ? 'Noirs' : 'couleur au hasard'} · ${choice.coached !== false ? 'avec le coach' : 'partie libre'}`
       : 'Deux joueurs sur le même écran';
 
   return (
@@ -109,6 +111,32 @@ export function NewGameDialog({
                 </button>
               ))}
             </div>
+
+            <h2>Le coach</h2>
+            <div className="segmented" role="radiogroup" aria-label="Le coach">
+              {(
+                [
+                  [true, 'Partie coachée'],
+                  [false, 'Partie libre'],
+                ] as const
+              ).map(([coached, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="radio"
+                  aria-checked={(choice.coached !== false) === coached}
+                  className={(choice.coached !== false) === coached ? 'on' : ''}
+                  onClick={() => setChoice({ ...choice, coached })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="coach-mode-note">
+              {choice.coached !== false
+                ? 'Après chacun de tes coups, le coach te dit si c’était un bon coup et pourquoi.'
+                : 'Aucune aide pendant la partie (ni retour du coach, ni indice). Le bilan reste disponible à la fin.'}
+            </p>
 
             <h2>Ta couleur</h2>
             <div className="segmented" role="radiogroup" aria-label="Ta couleur">

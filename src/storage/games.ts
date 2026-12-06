@@ -1,5 +1,5 @@
 import type { Level } from '../ai/levels';
-import type { GameAnalysis } from '../analysis/analyze';
+import { upgradeAnalysis, type GameAnalysis } from '../analysis/analyze';
 import { Game, initialPosition, parseFEN, toFEN, type GameStatus, type Side } from '../engine';
 
 /**
@@ -28,6 +28,8 @@ export interface SavedGame {
   status: 'ongoing' | 'finished' | 'abandoned';
   result?: SavedResult;
   hintsUsed: number;
+  /** false = partie libre (sans retour du coach ni indices). Absent = partie coachée. */
+  coached?: boolean;
   /** Analyse après partie (calculée une seule fois, à la demande). */
   analysis?: GameAnalysis;
   /**
@@ -63,7 +65,9 @@ export class GameStore {
       return [];
     }
     if (!Array.isArray(data)) return [];
-    return (data.filter(isSavedGame) as SavedGame[]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return (data.filter(isSavedGame) as SavedGame[])
+      .map((g) => (g.analysis ? { ...g, analysis: upgradeAnalysis(g.analysis) } : g)) // anciennes règles de jugement
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   get(id: string): SavedGame | undefined {
@@ -236,6 +240,8 @@ export interface GameMeta {
   level: Level;
   humanSide: Side;
   hintsUsed: number;
+  /** false = partie libre. Absent = partie coachée. */
+  coached?: boolean;
 }
 
 /** Photographie d'une partie, prête à être enregistrée. */
@@ -255,6 +261,7 @@ export function snapshot(game: Game, meta: GameMeta, now: Date = new Date()): Sa
     result: toSavedResult(status),
     hintsUsed: meta.hintsUsed,
     ...(meta.replayOf ? { replayOf: meta.replayOf } : {}),
+    ...(meta.coached === false ? { coached: false } : {}),
   };
 }
 
@@ -283,6 +290,7 @@ export function metaOf(saved: SavedGame): GameMeta {
     humanSide: saved.humanSide,
     hintsUsed: saved.hintsUsed,
     ...(saved.replayOf ? { replayOf: saved.replayOf } : {}),
+    ...(saved.coached === false ? { coached: false } : {}),
   };
 }
 

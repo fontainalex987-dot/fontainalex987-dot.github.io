@@ -1,3 +1,4 @@
+import { ANALYSIS_RULES } from '../src/analysis/analyze';
 import { describe, expect, it } from 'vitest';
 import { BLACK, Game, WHITE, parseFEN, toFEN } from '../src/engine';
 import {
@@ -78,6 +79,7 @@ describe('sauvegarde des parties', () => {
     store.save(snapshot(game, m));
     const analysis = {
       version: 1 as const,
+      rules: ANALYSIS_RULES,
       sides: [WHITE],
       moves: [],
       summary: { analyzed: 0, forced: 0, good: 0, inaccuracies: 0, instinctive: 0, accuracy: 0 },

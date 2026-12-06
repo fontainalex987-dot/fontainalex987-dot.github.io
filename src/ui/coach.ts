@@ -1,3 +1,4 @@
+import { captureExplanation, type MoveFeedback } from '../analysis/feedback';
 import { WHITE, type GameStatus, type Move, type PlayedMove, type Side } from '../engine';
 import { DRAW_LABELS, sideName } from './labels';
 import { candidates, type Selection } from './selection';
@@ -20,15 +21,43 @@ export interface CoachInput {
   hintSquare: number | null;
   /** Nombre de demi-coups joués (sert à faire tourner les conseils). */
   plies: number;
+  /** Partie coachée : retour du moteur après chaque coup du joueur (contre l'ordinateur). */
+  coached?: boolean;
+  /** Retour sur le dernier coup du joueur (null tant qu'il n'est pas calculé). */
+  feedback?: MoveFeedback | null;
+  /** Le moteur est en train d'analyser le dernier coup du joueur. */
+  feedbackPending?: boolean;
 }
 
 export type CoachTone = 'turn' | 'wait' | 'win' | 'loss' | 'draw';
+
+/** Retour affiché sur le dernier coup du joueur. */
+export interface CoachFeedbackView {
+  tone: 'good' | 'ok' | 'review' | 'neutral';
+  title: string;
+  lines: string[];
+}
 
 export interface CoachView {
   tone: CoachTone;
   title: string;
   text: string;
   tip: string;
+  feedback?: CoachFeedbackView;
+}
+
+/** Bloc « Ton dernier coup » à partir du retour du moteur. */
+export function feedbackView(feedback: MoveFeedback | null | undefined, pending: boolean): CoachFeedbackView | undefined {
+  if (pending && !feedback) return { tone: 'neutral', title: 'J’analyse ton coup…', lines: [] };
+  if (!feedback) return undefined;
+  const lines = [feedback.reason];
+  if (feedback.best) lines.push(`Meilleur coup : ${feedback.best}.`);
+  if (feedback.watch) lines.push(feedback.watch);
+  return {
+    tone: feedback.kind === 'forced' ? 'neutral' : feedback.kind,
+    title: `${feedback.title} (${feedback.played})`,
+    lines,
+  };
 }
 
 export const GENERAL_TIPS = [
@@ -63,6 +92,15 @@ export function selectionText(legal: readonly Move[], sel: Selection): string {
 }
 
 export function coachView(input: CoachInput): CoachView {
+  const view = baseView(input);
+  if (input.coached && input.mode === 'ai') {
+    const fb = feedbackView(input.feedback, Boolean(input.feedbackPending));
+    if (fb) view.feedback = fb;
+  }
+  return view;
+}
+
+function baseView(input: CoachInput): CoachView {
   const { status, mode, humanSide } = input;
   const tip = tipFor(input);
 
@@ -100,8 +138,13 @@ export function coachView(input: CoachInput): CoachView {
   if (input.message) text = input.message;
   else if (input.selection) text = selectionText(input.legal, input.selection);
   else if (input.mustCapture) text = 'Prise obligatoire : les pièces entourées de vert doivent prendre.';
-  else if (mode === 'ai' && input.lastMove && input.lastMove.side !== humanSide)
-    text = `L’ordinateur a joué ${input.lastMove.notation}. Choisis une pièce.`;
+  else if (mode === 'ai' && input.lastMove && input.lastMove.side !== humanSide) {
+    const taken = input.lastMove.move.captures.length;
+    text =
+      taken > 0 && input.coached && (input.feedback || input.feedbackPending)
+        ? captureExplanation(input.lastMove.notation, taken, input.feedback ?? null)
+        : `L’ordinateur a joué ${input.lastMove.notation}. Choisis une pièce.`;
+  }
   else text = 'Choisis une pièce à jouer.';
   return { tone: 'turn', title, text, tip };
 }

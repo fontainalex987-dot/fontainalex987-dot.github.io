@@ -174,7 +174,7 @@ export function AnalysisView(props: AnalysisViewProps) {
                 </div>
                 <div className="an-stat">
                   <strong>{s ? s.analyzed : '–'}</strong>
-                  <span>coups analysés</span>
+                  <span>coups comptés</span>
                 </div>
               </div>
             </div>

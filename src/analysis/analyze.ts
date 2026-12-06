@@ -24,8 +24,20 @@ import {
  * Les scores sont en centièmes de pion (pion = 100), du point de vue du camp qui joue.
  */
 
-/** En dessous de cette perte, le coup est « juste ». */
-export const GOOD_LOSS = 30;
+/**
+ * En dessous de cette perte, le coup est « juste ».
+ * Mesuré (tests/randomPlayer.test.ts) : un joueur fort reste quasiment toujours sous 8 centièmes
+ * du meilleur coup, alors qu'un joueur qui joue au hasard n'y est qu'une fois sur trois. L'ancien
+ * seuil (30) comptait 75 % des coups joués au hasard comme « justes ».
+ */
+export const GOOD_LOSS = 5;
+/**
+ * En dessous de cette perte, le coup est « correct » : il n'est pas compté comme juste, mais ce
+ * n'est pas une erreur (pas de reproche ; on peut le féliciter d'avoir évité une prise).
+ */
+export const OK_LOSS = 30;
+/** Version des règles de jugement : une analyse plus ancienne est rejugée à la lecture. */
+export const ANALYSIS_RULES = 2;
 /** À partir de cette perte (≈ un pion), le coup est « instinctif » : il figure dans « À revoir ». */
 export const INSTINCTIVE_LOSS = 80;
 /** Valeur plafond d'un gain ou d'une perte forcés (évite des écarts démesurés). */
@@ -85,19 +97,23 @@ export interface MoveAnalysis {
 export type MoveFacts = Omit<MoveAnalysis, 'ply' | 'moveNumber'>;
 
 export interface AnalysisSummary {
-  /** Coups analysés où il y avait un vrai choix (hors coups forcés). */
+  /** Coups qui comptent pour le score : un vrai choix, hors coups forcés et hors prises obligatoires. */
   analyzed: number;
   forced: number;
-  /** Coups justes (perte < GOOD_LOSS). */
+  /** Prises obligatoires bien jouées : ni comptées comme coups justes, ni dans le score. */
+  captures?: number;
+  /** Coups justes (perte < GOOD_LOSS) parmi les coups qui comptent. */
   good: number;
   inaccuracies: number;
   instinctive: number;
-  /** Pourcentage de coups justes parmi les coups analysés (0 s'il n'y en a aucun). */
+  /** Pourcentage de coups justes parmi les coups qui comptent (0 s'il n'y en a aucun). */
   accuracy: number;
 }
 
 export interface GameAnalysis {
   version: 1;
+  /** Règles de jugement utilisées (absent = anciennes règles, seuil à 30). */
+  rules?: number;
   sides: Side[];
   moves: MoveAnalysis[];
   summary: AnalysisSummary;
@@ -239,7 +255,7 @@ export function analyzeMove(
   const verdict: Verdict = isBest && loss < GOOD_LOSS ? 'best' : verdictFor(loss);
   const reasons: Reason[] = [];
 
-  if (verdict === 'inaccuracy' || verdict === 'instinctive') {
+  if (loss >= OK_LOSS) {
     if (scorePlayed <= -DECISIVE && scoreBest > -DECISIVE) reasons.push({ code: 'loses-game' });
     if (playedLine.pieces < 0 && playedLine.pieces < bestLine.pieces) {
       const replies = generateMoves(after);
@@ -307,18 +323,42 @@ export function analyzeGame(startFen: string, moves: readonly string[], options:
     out.push({ ply: p.ply, moveNumber: Math.floor((p.ply + offset) / 2) + 1, ...a });
     options.onProgress?.(i + 1, positions.length);
   });
-  return { version: 1, sides, moves: out, summary: summarize(out) };
+  return { version: 1, rules: ANALYSIS_RULES, sides, moves: out, summary: summarize(out) };
+}
+
+/** La prise était obligatoire dans la position (tous les coups possibles sont des prises). */
+export function isMandatoryCapture(m: Pick<MoveAnalysis, 'fenBefore'>): boolean {
+  try {
+    const legal = generateMoves(parseFEN(m.fenBefore));
+    return legal.length > 0 && legal[0].captures.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const isGood = (m: MoveAnalysis) => m.verdict === 'best' || m.verdict === 'good';
+
+/**
+ * Le coup compte-t-il pour le score de coups justes ? Non pour un coup forcé, ni pour une prise
+ * obligatoire bien jouée (prendre quand c'est obligatoire n'est pas un mérite). Une erreur dans le
+ * choix d'une prise compte, elle, comme une erreur.
+ */
+export function countsForAccuracy(m: MoveAnalysis): boolean {
+  if (m.verdict === 'forced') return false;
+  return !(isMandatoryCapture(m) && isGood(m));
 }
 
 export function summarize(moves: readonly MoveAnalysis[]): AnalysisSummary {
   const forced = moves.filter((m) => m.verdict === 'forced').length;
-  const good = moves.filter((m) => m.verdict === 'best' || m.verdict === 'good').length;
+  const counted = moves.filter(countsForAccuracy);
+  const good = counted.filter(isGood).length;
   const inaccuracies = moves.filter((m) => m.verdict === 'inaccuracy').length;
   const instinctive = moves.filter((m) => m.verdict === 'instinctive').length;
-  const analyzed = moves.length - forced;
+  const analyzed = counted.length;
   return {
     analyzed,
     forced,
+    captures: moves.length - forced - analyzed,
     good,
     inaccuracies,
     instinctive,
@@ -326,12 +366,12 @@ export function summarize(moves: readonly MoveAnalysis[]): AnalysisSummary {
   };
 }
 
-/** « Bien joué » : coups justes qui ont évité une prise adverse ou gagné du matériel (les plus marquants d'abord). */
+/** « Bien joué » : coups justes ou corrects qui ont évité une prise adverse ou gagné du matériel (les plus marquants d'abord). */
 export function wellPlayed(analysis: GameAnalysis, limit = 5): MoveAnalysis[] {
   const weight = (m: MoveAnalysis) =>
     m.reasons.reduce((w, r) => (r.code === 'avoided-capture' || r.code === 'wins-material' ? w + r.pieces : w), 0);
   return analysis.moves
-    .filter((m) => (m.verdict === 'best' || m.verdict === 'good') && weight(m) > 0)
+    .filter((m) => m.verdict !== 'forced' && m.loss < OK_LOSS && weight(m) > 0)
     .sort((a, b) => weight(b) - weight(a) || a.ply - b.ply)
     .slice(0, limit);
 }
@@ -339,4 +379,18 @@ export function wellPlayed(analysis: GameAnalysis, limit = 5): MoveAnalysis[] {
 /** « À revoir » : les coups instinctifs, du plus coûteux au moins coûteux. */
 export function toReview(analysis: GameAnalysis): MoveAnalysis[] {
   return analysis.moves.filter((m) => m.verdict === 'instinctive').sort((a, b) => b.loss - a.loss || a.ply - b.ply);
+}
+
+/**
+ * Analyse enregistrée avec d'anciennes règles (seuil « juste » à 30) : on rejuge chaque coup
+ * à partir de sa perte, déjà calculée, et on refait le bilan. Pas besoin de relancer le moteur.
+ */
+export function upgradeAnalysis(a: GameAnalysis): GameAnalysis {
+  if (a.rules === ANALYSIS_RULES) return a;
+  const moves = a.moves.map((m) => {
+    if (m.verdict === 'forced') return m;
+    const verdict: Verdict = m.verdict === 'best' && m.loss < GOOD_LOSS ? 'best' : verdictFor(m.loss);
+    return verdict === m.verdict ? m : { ...m, verdict };
+  });
+  return { ...a, rules: ANALYSIS_RULES, moves, summary: summarize(moves) };
 }

@@ -5,7 +5,7 @@ import pieceGold from '../assets/piece-or.png';
 import { WHITE, type Side } from '../engine';
 import { SKILL_HELP, SKILL_LABELS, type SkillId, type Skills } from '../progress/stats';
 import type { LevelInfo } from '../progress/xp';
-import type { CoachView } from './coach';
+import type { CoachFeedbackView, CoachView } from './coach';
 import type { CloudStatus } from './useCloud';
 import { Icon, NAV_ITEMS } from './icons';
 import type { HistoryRow } from './labels';
@@ -172,6 +172,23 @@ function CoachStatus({ view }: { view: CoachView }) {
   );
 }
 
+const FEEDBACK_TONE = { good: 'win', ok: 'tip', review: 'loss', neutral: 'wait' } as const;
+
+/** Retour du coach sur le dernier coup du joueur (partie coachée). */
+function CoachFeedback({ feedback, compact = false }: { feedback: CoachFeedbackView; compact?: boolean }) {
+  return (
+    <div className={`coach-box coach-feedback fb-${feedback.tone} ${compact ? 'compact' : ''}`} aria-live="polite">
+      <span className={`coach-title tone-${FEEDBACK_TONE[feedback.tone]}`}>
+        <Icon name={feedback.tone === 'review' ? 'alert' : feedback.tone === 'neutral' ? 'hourglass' : 'check'} size={18} strokeWidth={2.2} circle={feedback.tone === 'good'} />
+        {feedback.title}
+      </span>
+      {feedback.lines.map((line, i) => (
+        <p key={i}>{line}</p>
+      ))}
+    </div>
+  );
+}
+
 function CoachHeading({ small = false }: { small?: boolean }) {
   return (
     <div className="coach-heading">
@@ -188,6 +205,7 @@ export function CoachPanel({ view, onAnalyze }: { view: CoachView; onAnalyze?: (
   return (
     <section className="glass coach-panel">
       <CoachHeading />
+      {view.feedback && <CoachFeedback feedback={view.feedback} />}
       <CoachStatus view={view} />
       <div className="coach-box">
         <span className="coach-title tone-tip">
@@ -230,6 +248,7 @@ export function CoachCard({ view, actions }: { view: CoachView; actions: GameAct
       <p className="coach-line">
         <strong className={`tone-${view.tone}`}>{view.title}.</strong> {view.text}
       </p>
+      {view.feedback && <CoachFeedback feedback={view.feedback} compact />}
       <p className="coach-tip">{view.tip}</p>
       <div className="coach-actions">
         <button type="button" className="gold-btn" onClick={actions.onHint} disabled={!actions.canHint}>

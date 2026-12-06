@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DECISIVE,
+  OK_LOSS,
   analyzeGame,
   analyzeMove,
   clipScore,
@@ -54,7 +55,7 @@ describe('analyse des coups', () => {
 
   it('félicite un coup juste qui évite la prise', () => {
     const a = analyze(HANGING, '32-27');
-    expect(['best', 'good']).toContain(a.verdict);
+    expect(a.loss).toBeLessThan(OK_LOSS);
     const avoided = a.reasons.find((r) => r.code === 'avoided-capture');
     expect(avoided).toMatchObject({ code: 'avoided-capture', pieces: 1 });
   });
@@ -97,8 +98,8 @@ describe('analyse d’une partie', () => {
     expect(analysis.moves.map((m) => m.moveNumber)).toEqual([1, 2, 3]);
     expect(analysis.moves[1].verdict).toBe('forced');
     const s = analysis.summary;
-    expect(s.forced + s.analyzed).toBe(3);
-    expect(s.good + s.inaccuracies + s.instinctive).toBe(s.analyzed);
+    expect(s.forced + s.analyzed + (s.captures ?? 0)).toBe(3);
+    expect(s.good).toBeLessThanOrEqual(s.analyzed);
     expect(s.accuracy).toBeGreaterThanOrEqual(0);
     expect(s.accuracy).toBeLessThanOrEqual(100);
   });

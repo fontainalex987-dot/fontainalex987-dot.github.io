@@ -2539,3 +2539,31 @@ h2 {
     max-width: none;
   }
 }
+
+/* ---------- Retour du coach après chaque coup ---------- */
+.coach-feedback {
+  border-left: 3px solid var(--gold-dark);
+}
+.coach-feedback.fb-good {
+  border-left-color: var(--success);
+}
+.coach-feedback.fb-review {
+  border-left-color: #e58a8a;
+}
+.coach-feedback p + p {
+  margin-top: 4px;
+}
+.coach-feedback.compact {
+  padding: 8px 10px;
+  margin: 6px 0;
+}
+.coach-feedback.compact p {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.coach-mode-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}

@@ -3,8 +3,9 @@ import bouquetSrc from '../assets/fleurs-bouquet.png';
 import flowerSrc from '../assets/fleur-seule.png';
 import { AiClient } from '../ai/client';
 import { LEVELS, type Level } from '../ai/levels';
-import { BLACK, Game, WHITE, countMaterial, parseFEN, type Side } from '../engine';
+import { BLACK, Game, WHITE, countMaterial, moveToString, parseFEN, toFEN, type Side } from '../engine';
 import type { GameAnalysis, MoveAnalysis } from '../analysis/analyze';
+import { moveFeedback, type MoveFeedback } from '../analysis/feedback';
 import { buildExercises, dailySet, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
 import { skills as computeSkills, dayKey, dayStreaks } from '../progress/stats';
 import { dailyPlan, levelAdvice } from '../progress/coachPlan';
@@ -62,6 +63,8 @@ interface Settings {
   mode: Mode;
   level: Level;
   humanSide: Side;
+  /** Partie coachée (retour du moteur après chaque coup) ou libre. */
+  coached: boolean;
 }
 
 const HINTS_PER_GAME = 3;
@@ -103,7 +106,7 @@ function loadCurrentGame(): { game: Game; meta: GameMeta } | null {
 }
 
 function choiceOf(meta: GameMeta): NewGameChoice {
-  return { mode: meta.mode, level: meta.level, color: meta.humanSide === WHITE ? 'white' : 'black' };
+  return { mode: meta.mode, level: meta.level, color: meta.humanSide === WHITE ? 'white' : 'black', coached: meta.coached !== false };
 }
 
 export function App() {
@@ -113,6 +116,10 @@ export function App() {
   const aiRef = useRef<AiClient | null>(null);
   const hintAiRef = useRef<AiClient | null>(null);
   const analysisAiRef = useRef<AiClient | null>(null);
+  /** Analyse de chaque coup du joueur en partie coachée. */
+  const coachAiRef = useRef<AiClient | null>(null);
+  /** Retour du coach sur un coup du joueur (ply = indice du coup ; fb null pendant l'analyse). */
+  const [feedback, setFeedback] = useState<{ ply: number; fb: MoveFeedback | null } | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [analysisState, setAnalysisState] = useState<AnalysisState | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -127,7 +134,9 @@ export function App() {
   const [backgroundId, setBackgroundId] = useState<string | null>(null);
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
   const [settings, setSettings] = useState<Settings>(
-    boot ? { mode: boot.meta.mode, level: boot.meta.level, humanSide: boot.meta.humanSide } : { mode: 'ai', level: 'moyen', humanSide: WHITE },
+    boot
+      ? { mode: boot.meta.mode, level: boot.meta.level, humanSide: boot.meta.humanSide, coached: boot.meta.coached !== false }
+      : { mode: 'ai', level: 'moyen', humanSide: WHITE, coached: true },
   );
   const [lastChoice, setLastChoice] = useState<NewGameChoice>(
     boot ? choiceOf(boot.meta) : { mode: 'ai', level: 'moyen', color: 'white' },
@@ -159,8 +168,10 @@ export function App() {
     if (metaRef.current?.id !== meta.id) setAnalysisOpen(false);
     gameRef.current = restored;
     metaRef.current = meta;
-    setSettings({ mode: meta.mode, level: meta.level, humanSide: meta.humanSide });
+    setSettings({ mode: meta.mode, level: meta.level, humanSide: meta.humanSide, coached: meta.coached !== false });
     setLastChoice(choiceOf(meta));
+    coachAiRef.current?.cancelAll();
+    setFeedback(null);
     setHintsLeft(HINTS_PER_GAME - meta.hintsUsed);
     setSelection(null);
     setHintSquare(null);
@@ -241,7 +252,9 @@ export function App() {
     analysisAiRef.current = new AiClient();
     backgroundAiRef.current = new AiClient();
     exerciseAiRef.current = new AiClient();
+    coachAiRef.current = new AiClient();
     return () => {
+      coachAiRef.current?.dispose();
       aiRef.current?.dispose();
       hintAiRef.current?.dispose();
       analysisAiRef.current?.dispose();
@@ -282,6 +295,22 @@ export function App() {
       if (over || aiTurn) return;
       const result = clickSquare(view.position, view.legal, selection, sq);
       if (result.kind === 'play') {
+        // Partie coachée : le moteur juge le coup du joueur pendant que l'ordinateur réfléchit.
+        if (settings.mode === 'ai' && settings.coached && coachAiRef.current) {
+          const ply = game.history.length;
+          const fen = toFEN(view.position);
+          const text = moveToString(result.move, view.legal);
+          setFeedback({ ply, fb: null });
+          coachAiRef.current
+            .judge(fen, text, 900)
+            .then((facts) => {
+              if (facts) setFeedback((cur) => (cur && cur.ply === ply ? { ply, fb: moveFeedback(facts) } : cur));
+            })
+            .catch((err: unknown) => {
+              console.warn('Retour du coach impossible', err);
+              setFeedback((cur) => (cur && cur.ply === ply ? null : cur));
+            });
+        }
         game.play(result.move);
         clearTransient();
         refresh();
@@ -290,7 +319,7 @@ export function App() {
         setMessage(result.message);
       }
     },
-    [aiTurn, game, over, selection, view],
+    [aiTurn, game, over, selection, settings, view],
   );
 
   const undo = useCallback(() => {
@@ -304,6 +333,8 @@ export function App() {
       return;
     }
     if (!game.undo()) return;
+    coachAiRef.current?.cancelAll();
+    setFeedback(null);
     // Contre l'ordinateur, on revient jusqu'au dernier coup du joueur.
     if (settings.mode === 'ai') {
       while (game.history.length > 0 && game.turn !== settings.humanSide) game.undo();
@@ -356,12 +387,15 @@ export function App() {
       humanSide,
       hintsUsed: 0,
       ...(from ? { replayOf: from.replayOf } : {}),
+      ...(choice.coached === false ? { coached: false } : {}),
     };
     gameRef.current = from ? new Game(parseFEN(from.fen)) : new Game();
+    coachAiRef.current?.cancelAll();
+    setFeedback(null);
     setScreen('play');
     setAnalysisOpen(false);
     setLastChoice(choice);
-    setSettings({ mode: choice.mode, level: choice.level, humanSide });
+    setSettings({ mode: choice.mode, level: choice.level, humanSide, coached: choice.coached !== false });
     setSelection(null);
     setMessage(undefined);
     setHintSquare(null);
@@ -601,7 +635,19 @@ export function App() {
   }, [view.history.length]);
 
   // ---------- Données d'affichage ----------
+  // Le retour affiché porte sur le dernier coup du joueur (même si l'ordinateur a répondu depuis).
+  let lastHumanPly = -1;
+  for (let i = view.history.length - 1; i >= 0; i--) {
+    if (view.history[i].side === settings.humanSide) {
+      lastHumanPly = i;
+      break;
+    }
+  }
+  const shownFeedback = feedback && feedback.ply === lastHumanPly ? feedback : null;
   const coach = coachView({
+    coached: settings.coached,
+    feedback: shownFeedback?.fb ?? null,
+    feedbackPending: shownFeedback !== null && shownFeedback.fb === null,
     status: view.status,
     turn: view.position.turn,
     mode: settings.mode,
@@ -645,7 +691,7 @@ export function App() {
   const actions: GameActions = {
     canUndo: view.history.length > 0 || view.status.kind === 'win' && view.status.reason === 'resignation',
     canResign: !over && !dialogOpen,
-    canHint: !over && !aiTurn && hintsLeft > 0 && !hintLoading && view.legal.length > 1,
+    canHint: settings.coached && !over && !aiTurn && hintsLeft > 0 && !hintLoading && view.legal.length > 1,
     hintsLeft,
     onUndo: undo,
     onResign: resign,

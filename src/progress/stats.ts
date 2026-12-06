@@ -1,4 +1,4 @@
-import type { MoveAnalysis } from '../analysis/analyze';
+import { countsForAccuracy, type MoveAnalysis } from '../analysis/analyze';
 import type { SavedGame } from '../storage/games';
 import { countsForStats, outcomeOf } from './xp';
 
@@ -139,13 +139,15 @@ export function skills(games: readonly SavedGame[]): Skills {
     hasReason(m, (r) => r.code === 'loses-game' || (r.code === 'loses-material' && r.reply === undefined)),
   ).length;
   const unsupported = moves.filter((m) => hasReason(m, (r) => r.code === 'unsupported')).length;
-  const good = moves.filter((m) => m.verdict === 'best' || m.verdict === 'good').length;
+  // Décision = score de coups justes, calculé comme dans le bilan (prises obligatoires bien jouées exclues).
+  const counted = moves.filter(countsForAccuracy);
+  const good = counted.filter((m) => m.verdict === 'best' || m.verdict === 'good').length;
   return {
     values: {
       vision: rate(immediate),
       anticipation: rate(delayed),
       strategy: rate(unsupported),
-      decision: Math.round((100 * good) / n),
+      decision: counted.length ? Math.round((100 * good) / counted.length) : 0,
     },
     moves: n,
   };
