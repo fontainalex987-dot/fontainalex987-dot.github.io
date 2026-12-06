@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import guirlandeSrc from '../assets/guirlande.png';
 import { LEVELS } from '../ai/levels';
 import { toReview, wellPlayed, type GameAnalysis, type MoveAnalysis } from '../analysis/analyze';
+import { GAME_NOTE, GAME_PROMPT_LIMIT, gamePrompt, movePrompt } from '../analysis/claudePrompt';
 import { KEY_QUESTION, explainMove, goodLabel, goodValue, lossText } from '../analysis/explain';
 import { applyMove, parseFEN, parseMove, type Position } from '../engine';
 import type { SavedGame } from '../storage/games';
 import { restore } from '../storage/games';
 import { Board } from './Board';
+import { ClaudeBox } from './ClaudeBox';
 import { Icon } from './icons';
 import { sideName } from './labels';
 
@@ -23,6 +25,8 @@ export interface AnalysisViewProps {
   flipped: boolean;
   onClose: () => void;
   onNewGame: () => void;
+  /** Enregistre la réponse de Claude recollée (texte vide = effacer). */
+  onSaveNote: (key: string, text: string) => void;
 }
 
 type Moment = 'before' | 'played' | 'best';
@@ -95,6 +99,8 @@ export function AnalysisView(props: AnalysisViewProps) {
 
   const result = resultOf(saved);
   const s = analysis?.summary;
+  const notes = saved.claudeNotes ?? {};
+  const moveNote = selected ? notes[String(selected.ply)] : undefined;
 
   return (
     <div className="analysis">
@@ -191,6 +197,23 @@ export function AnalysisView(props: AnalysisViewProps) {
             </section>
           )}
 
+          {analysis && review.length > 0 && (
+            <section className="an-card an-claude">
+              <h2>Bilan avec Claude</h2>
+              {!notes[GAME_NOTE] && (
+                <p className="an-meta">
+                  Une fois par partie : l’appli prépare un texte avec {review.length > 1 ? `tes ${Math.min(review.length, GAME_PROMPT_LIMIT)} coups` : 'ton coup'} à revoir, tu le colles dans ta conversation Claude. Gratuit, sans clé ni abonnement en plus.
+                </p>
+              )}
+              <ClaudeBox
+                askLabel="Copier le bilan pour Claude"
+                prompt={() => gamePrompt(saved, analysis, result.label.toLowerCase())}
+                note={notes[GAME_NOTE]}
+                onSave={(text) => props.onSaveNote(GAME_NOTE, text)}
+              />
+            </section>
+          )}
+
           {analysis && (
             <div className="an-lists">
               <section className="an-card">
@@ -256,7 +279,7 @@ export function AnalysisView(props: AnalysisViewProps) {
                   <Icon name="coach" size={18} color="#E8C676" />
                 </span>
                 <span>
-                  Entraîneur · coup {selected.moveNumber}
+                  {moveNote ? 'Entraîneur Claude' : 'Entraîneur'} · coup {selected.moveNumber}
                   {saved.mode === 'pvp' ? ` (${sideName(selected.side)})` : ''}
                 </span>
               </div>
@@ -268,6 +291,15 @@ export function AnalysisView(props: AnalysisViewProps) {
                   <b className="tone-tip">Question à te poser avant chaque coup :</b> {KEY_QUESTION.charAt(0).toLowerCase() + KEY_QUESTION.slice(1)}
                 </p>
               )}
+              {isReview && (
+                <ClaudeBox
+                  key={selected.ply}
+                  askLabel="Expliquer ce coup avec Claude"
+                  prompt={() => movePrompt(saved, selected)}
+                  note={moveNote}
+                  onSave={(text) => props.onSaveNote(String(selected.ply), text)}
+                />
+              )}
               <div className="an-actions">
                 <button type="button" className="gold-btn" disabled title={SOON}>
                   Rejouer cette position
@@ -277,7 +309,7 @@ export function AnalysisView(props: AnalysisViewProps) {
                 </button>
               </div>
               <span className="an-note">
-                Analyse du moteur. L’explication détaillée par Claude arrivera à l’étape suivante.
+                {moveNote ? 'Réponse de Claude recollée par toi ; les suites de coups viennent du moteur.' : 'Analyse du moteur.'}
               </span>
             </section>
           )}

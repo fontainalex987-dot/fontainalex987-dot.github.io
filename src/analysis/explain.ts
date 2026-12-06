@@ -11,9 +11,13 @@ export function piecesText(n: number): string {
   return n === 1 ? 'une pièce' : `${n} pièces`;
 }
 
-/** « -1,8 pion », ou « coup perdant » pour une perte forcée de la partie. */
+/**
+ * « -1,8 pion », ou « coup perdant » pour une perte forcée de la partie.
+ * Les scores sont plafonnés à ±DECISIVE : un écart de plus de la moitié du plafond
+ * (15 pions) ne peut venir que d'une partie perdue de force (ex. +10 → -2990).
+ */
 export function lossText(loss: number): string {
-  if (loss >= DECISIVE) return 'coup perdant';
+  if (loss >= DECISIVE / 2) return 'coup perdant';
   const v = (loss / 100).toFixed(1).replace('.', ',');
   return `-${v} pion`;
 }

@@ -126,6 +126,7 @@ describe('textes de l’analyse', () => {
   it('formate la perte et explique le coup instinctif', () => {
     expect(lossText(180)).toBe('-1,8 pion');
     expect(lossText(DECISIVE)).toBe('coup perdant');
+    expect(lossText(DECISIVE - 10)).toBe('coup perdant'); // meilleur coup +10, coup joué perdant
     const lines = explainMove(analyze(HANGING, '32-28'));
     expect(lines[0]).toBe('Tu as joué 32-28.');
     expect(lines.join(' ')).toContain('23x32');

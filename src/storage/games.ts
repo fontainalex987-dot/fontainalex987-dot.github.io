@@ -30,6 +30,11 @@ export interface SavedGame {
   hintsUsed: number;
   /** Analyse après partie (calculée une seule fois, à la demande). */
   analysis?: GameAnalysis;
+  /**
+   * Réponses de Claude recollées par le joueur (mode copier-coller).
+   * Clé : « game » pour le bilan de la partie, ou le numéro du demi-coup (ply) pour un coup précis.
+   */
+  claudeNotes?: Record<string, string>;
 }
 
 /** Sous-ensemble de l'API localStorage (remplaçable dans les tests). */
@@ -78,8 +83,10 @@ export class GameStore {
     const all = this.list();
     const previous = all.find((g) => g.id === game.id);
     let record = game;
-    if (!game.analysis && previous?.analysis && sameMoves(previous.moves, game.moves)) {
-      record = { ...game, analysis: previous.analysis };
+    // L'analyse et les réponses de Claude restent attachées tant que les coups ne changent pas.
+    if (previous && sameMoves(previous.moves, game.moves)) {
+      if (!record.analysis && previous.analysis) record = { ...record, analysis: previous.analysis };
+      if (!record.claudeNotes && previous.claudeNotes) record = { ...record, claudeNotes: previous.claudeNotes };
     }
     if (previous && sameContent(previous, record)) return false;
     this.write([record, ...all.filter((g) => g.id !== game.id)]);
@@ -91,6 +98,19 @@ export class GameStore {
   attachAnalysis(id: string, analysis: GameAnalysis, now: Date = new Date()): void {
     const saved = this.get(id);
     if (saved) this.save({ ...saved, analysis, updatedAt: now.toISOString() });
+  }
+
+  /** Enregistre (ou efface si text est vide) une réponse de Claude recollée par le joueur. */
+  setClaudeNote(id: string, key: string, text: string, now: Date = new Date()): SavedGame | undefined {
+    const saved = this.get(id);
+    if (!saved) return undefined;
+    const notes = { ...saved.claudeNotes };
+    const clean = text.trim();
+    if (clean) notes[key] = clean;
+    else delete notes[key];
+    // Objet vide plutôt qu'absent : sinon save() reprendrait les anciennes réponses.
+    this.save({ ...saved, claudeNotes: notes, updatedAt: now.toISOString() });
+    return this.get(id);
   }
 
   /** Supprime une partie et garde une trace de la suppression (pour la propager aux autres appareils). */

@@ -341,6 +341,18 @@ export function App() {
     setDialogOpen(true);
   }, []);
 
+  /** Réponse de Claude recollée dans l'analyse : gardée avec la partie et synchronisée. */
+  const saveClaudeNote = useCallback(
+    (key: string, text: string) => {
+      const id = analysisState?.saved.id;
+      const updated = id ? store.setClaudeNote(id, key, text) : undefined;
+      if (!updated) return;
+      setAnalysisState((st) => (st && st.saved.id === id ? { ...st, saved: updated } : st));
+      requestSync();
+    },
+    [analysisState, requestSync],
+  );
+
   /** Ouvre l'analyse de la partie terminée (calculée une seule fois, puis gardée avec la partie). */
   const openAnalysis = useCallback(() => {
     const meta = metaRef.current;
@@ -497,6 +509,7 @@ export function App() {
             flipped={analysisState.saved.mode === 'ai' && analysisState.saved.humanSide === BLACK}
             onClose={() => setAnalysisOpen(false)}
             onNewGame={openNewGame}
+            onSaveNote={saveClaudeNote}
           />
         ) : (
           <>
@@ -570,6 +583,8 @@ export function App() {
           canClose={metaRef.current !== null}
           onStart={startGame}
           onClose={() => setDialogOpen(false)}
+          onAccount={() => setAccountOpen(true)}
+          signedIn={cloud.state.email !== null}
         />
       )}
     </div>

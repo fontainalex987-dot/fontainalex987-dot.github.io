@@ -25,11 +25,16 @@ export function NewGameDialog({
   canClose,
   onStart,
   onClose,
+  onAccount,
+  signedIn,
 }: {
   initial: NewGameChoice;
   canClose: boolean;
   onStart: (choice: NewGameChoice) => void;
   onClose: () => void;
+  /** Ouvre la fenêtre Compte (la fenêtre Nouvelle partie masque le menu Profil). */
+  onAccount: () => void;
+  signedIn: boolean;
 }) {
   const [choice, setChoice] = useState<NewGameChoice>(initial);
   const startRef = useRef<HTMLButtonElement>(null);
@@ -140,6 +145,9 @@ export function NewGameDialog({
             Commencer la partie
           </button>
           <span className="ready-reminder">Rappel du coach : avant chaque coup, que peut prendre l’adversaire juste après ?</span>
+          <button type="button" className="link-btn" onClick={onAccount}>
+            {signedIn ? "Compte et synchronisation" : "Déjà un compte ? Connecte-toi pour retrouver tes parties"}
+          </button>
         </div>
       </div>
     </div>
