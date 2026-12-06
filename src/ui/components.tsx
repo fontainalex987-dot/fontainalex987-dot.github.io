@@ -1,0 +1,279 @@
+import type { ReactNode } from 'react';
+import flowerSrc from '../assets/fleur-seule.png';
+import pieceBlack from '../assets/piece-noir.png';
+import pieceGold from '../assets/piece-or.png';
+import { WHITE, type Side } from '../engine';
+import type { CoachView } from './coach';
+import { Icon, NAV_ITEMS } from './icons';
+import type { HistoryRow } from './labels';
+
+const SOON = 'Bientôt disponible';
+
+/** Rail d'icônes à gauche (PC). Seul « Jouer » existe pour l'instant. */
+export function Rail() {
+  return (
+    <nav className="rail" aria-label="Navigation principale">
+      <img className="rail-logo" src={flowerSrc} alt="" />
+      {NAV_ITEMS.map((item) => {
+        const current = item.id === 'play';
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className={`rail-btn ${current ? 'current' : ''}`}
+            aria-label={item.label}
+            aria-current={current ? 'page' : undefined}
+            aria-disabled={!current}
+            title={current ? item.label : `${item.label} · ${SOON}`}
+          >
+            <Icon name={item.icon} size={22} />
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Barre d'onglets en bas (mobile). */
+export function TabBar() {
+  return (
+    <nav className="tabbar" aria-label="Navigation principale">
+      {NAV_ITEMS.filter((i) => i.mobile).map((item) => {
+        const current = item.id === 'play';
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className={current ? 'current' : ''}
+            aria-current={current ? 'page' : undefined}
+            aria-disabled={!current}
+            title={current ? item.label : `${item.label} · ${SOON}`}
+          >
+            <Icon name={item.icon} size={24} />
+            {item.short}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function Brand({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className={`brand ${compact ? 'compact' : ''}`}>
+      <span className="brand-title">CHECKERS COACH</span>
+      {!compact && <span className="brand-sub">Dames internationales (10 × 10)</span>}
+    </div>
+  );
+}
+
+export interface PlayerInfo {
+  name: string;
+  detail: string;
+  side: Side;
+  pieces: number;
+  active: boolean;
+}
+
+export function PlayerCard({ player, compact = false }: { player: PlayerInfo; compact?: boolean }) {
+  return (
+    <div className={`player-card ${player.active ? 'active' : ''} ${compact ? 'compact' : ''}`}>
+      <img className="avatar" src={player.side === WHITE ? pieceGold : pieceBlack} alt="" />
+      <div className="player-text">
+        <span className="player-name">{player.name}</span>
+        <span className="player-detail">{compact ? `${player.pieces} pièces` : player.detail}</span>
+      </div>
+      {!compact && (
+        <span className="chip" title="Pièces restantes">
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="2" />
+            <circle cx="12" cy="12" r="3.5" fill="currentColor" />
+          </svg>
+          {player.pieces}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function Players({ left, right, compact = false }: { left: PlayerInfo; right: PlayerInfo; compact?: boolean }) {
+  return (
+    <div className={`players ${compact ? 'compact' : ''}`}>
+      <PlayerCard player={left} compact={compact} />
+      <div className="vs">VS</div>
+      <PlayerCard player={right} compact={compact} />
+    </div>
+  );
+}
+
+const TONE_ICON = { turn: 'check', wait: 'hourglass', win: 'check', loss: 'alert', draw: 'check' } as const;
+
+function CoachStatus({ view }: { view: CoachView }) {
+  return (
+    <div className="coach-box">
+      <span className={`coach-title tone-${view.tone}`}>
+        <Icon name={TONE_ICON[view.tone]} size={18} strokeWidth={2.2} circle={view.tone === 'turn' || view.tone === 'win'} />
+        {view.title}
+      </span>
+      <p>{view.text}</p>
+    </div>
+  );
+}
+
+function CoachHeading({ small = false }: { small?: boolean }) {
+  return (
+    <div className="coach-heading">
+      <span className={`coach-icon ${small ? 'small' : ''}`}>
+        <Icon name="coach" size={small ? 16 : 20} color="#E8C676" />
+      </span>
+      <h2>Entraîneur Claude</h2>
+    </div>
+  );
+}
+
+/** Panneau coach à gauche du plateau (PC). */
+export function CoachPanel({ view }: { view: CoachView }) {
+  return (
+    <section className="glass coach-panel">
+      <CoachHeading />
+      <CoachStatus view={view} />
+      <div className="coach-box">
+        <span className="coach-title tone-tip">
+          <Icon name="bulb" size={18} strokeWidth={2} />
+          Conseil
+        </span>
+        <p>{view.tip}</p>
+      </div>
+      <button type="button" className="gold-btn" disabled title={SOON}>
+        <Icon name="progress" size={18} strokeWidth={2} />
+        Analyse complète
+      </button>
+    </section>
+  );
+}
+
+export interface GameActions {
+  canUndo: boolean;
+  canResign: boolean;
+  canHint: boolean;
+  hintsLeft: number;
+  onUndo: () => void;
+  onResign: () => void;
+  onHint: () => void;
+}
+
+/** Carte du coach sous le plateau (mobile) : message + Indice / Annuler / Abandon. */
+export function CoachCard({ view, actions }: { view: CoachView; actions: GameActions }) {
+  return (
+    <section className="glass coach-card">
+      <CoachHeading small />
+      <p className="coach-line">
+        <strong className={`tone-${view.tone}`}>{view.title}.</strong> {view.text}
+      </p>
+      <p className="coach-tip">{view.tip}</p>
+      <div className="coach-actions">
+        <button type="button" className="gold-btn" onClick={actions.onHint} disabled={!actions.canHint}>
+          <Icon name="bulb" size={18} strokeWidth={1.9} />
+          Indice ({actions.hintsLeft})
+        </button>
+        <button type="button" className="gold-btn" onClick={actions.onUndo} disabled={!actions.canUndo}>
+          <Icon name="undo" size={18} strokeWidth={1.9} />
+          Annuler
+        </button>
+        <button type="button" className="gold-btn" onClick={actions.onResign} disabled={!actions.canResign}>
+          <Icon name="flag" size={18} strokeWidth={1.9} />
+          Abandon
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Barre d'actions sous le plateau (PC). */
+export function ActionBar({ actions }: { actions: GameActions }) {
+  return (
+    <div className="action-bar">
+      <button type="button" onClick={actions.onResign} disabled={!actions.canResign}>
+        <Icon name="flag" color="#E8C676" />
+        Abandonner
+      </button>
+      <button type="button" onClick={actions.onHint} disabled={!actions.canHint}>
+        <Icon name="bulb" color="#E8C676" />
+        Indice ({actions.hintsLeft})
+      </button>
+      <button type="button" onClick={actions.onUndo} disabled={!actions.canUndo} title="Ctrl+Z">
+        <Icon name="undo" color="#E8C676" />
+        Annuler le coup
+      </button>
+    </div>
+  );
+}
+
+/** Anneau de niveau. Sans données réelles pour l'instant (progression : étape 8). */
+export function LevelRing({ size = 76, stroke = 7, label = '–' }: { size?: number; stroke?: number; label?: string }) {
+  const r = size / 2 - stroke + 1;
+  return (
+    <div className="level-ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#14040A" strokeWidth={stroke} />
+      </svg>
+      <span style={{ fontSize: size * 0.34 }}>{label}</span>
+    </div>
+  );
+}
+
+export function LevelCard() {
+  return (
+    <section className="glass level-card">
+      <LevelRing />
+      <div className="level-text">
+        <span className="level-title">Niveau</span>
+        <span className="level-sub">Pas encore calculé</span>
+        <span className="level-note">Ton niveau et ton XP viendront de tes parties sauvegardées.</span>
+      </div>
+    </section>
+  );
+}
+
+const SKILLS = ['Vision du plateau', 'Anticipation', 'Stratégie', 'Prise de décision'];
+
+export function SkillsCard() {
+  return (
+    <section className="glass skills-card">
+      <h2>Compétences</h2>
+      {SKILLS.map((s) => (
+        <div key={s} className="skill">
+          <div className="skill-row">
+            <span>{s}</span>
+            <span className="skill-val">–</span>
+          </div>
+          <div className="skill-bar">
+            <div style={{ width: '0%' }} />
+          </div>
+        </div>
+      ))}
+      <p className="skills-note">Calculées à partir de l’analyse de tes parties.</p>
+    </section>
+  );
+}
+
+export function HistoryCard({ rows, children }: { rows: HistoryRow[]; children?: ReactNode }) {
+  return (
+    <section className="glass history-card">
+      <h2>Coups joués</h2>
+      <div className="history">
+        {rows.length === 0 && <p className="empty">Aucun coup joué.</p>}
+        <ol>
+          {rows.map((row) => (
+            <li key={row.number}>
+              <span className="n">{row.number}.</span>
+              <span>{row.white ?? '…'}</span>
+              <span>{row.black ?? ''}</span>
+            </li>
+          ))}
+        </ol>
+        {children}
+      </div>
+    </section>
+  );
+}

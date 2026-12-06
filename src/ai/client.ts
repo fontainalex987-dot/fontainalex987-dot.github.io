@@ -1,5 +1,5 @@
 import { toFEN, type Move, type Position } from '../engine';
-import type { Level } from './levels';
+import type { Level, LevelConfig } from './levels';
 import type { ThinkRequest, ThinkResponse } from './worker';
 
 export interface AiMoveResult {
@@ -30,9 +30,9 @@ export class AiClient {
   }
 
   /** Demande un coup. La promesse donne null si la demande a été annulée entre-temps. */
-  think(pos: Position, level: Level): Promise<AiMoveResult | null> {
+  think(pos: Position, level: Level, overrides?: Partial<LevelConfig>): Promise<AiMoveResult | null> {
     const id = this.nextId++;
-    const request: ThinkRequest = { type: 'think', id, fen: toFEN(pos), level };
+    const request: ThinkRequest = { type: 'think', id, fen: toFEN(pos), level, overrides };
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.ensureWorker().postMessage(request);

@@ -140,3 +140,33 @@ describe('nulles', () => {
     expect(BLACK).toBe(-1);
   });
 });
+
+describe('abandon', () => {
+  it('l’adversaire gagne, plus aucun coup n’est accepté', () => {
+    const game = new Game();
+    game.play('32-28');
+    game.resign(BLACK);
+    expect(game.status()).toEqual({ kind: 'win', winner: WHITE, reason: 'resignation' });
+    expect(() => game.play('19-23')).toThrow(/terminée/);
+    expect(() => game.resign(WHITE)).toThrow(/terminée/);
+  });
+
+  it('on peut retirer un abandon sans perdre de coup', () => {
+    const game = new Game();
+    game.play('32-28');
+    game.resign(BLACK);
+    expect(game.cancelResignation()).toBe(true);
+    expect(game.status()).toEqual({ kind: 'ongoing' });
+    expect(game.history).toHaveLength(1);
+    expect(game.cancelResignation()).toBe(false);
+  });
+
+  it('annuler efface aussi l’abandon', () => {
+    const game = new Game();
+    game.play('32-28');
+    game.resign(BLACK);
+    game.undo();
+    expect(game.status()).toEqual({ kind: 'ongoing' });
+    expect(game.history).toHaveLength(0);
+  });
+});

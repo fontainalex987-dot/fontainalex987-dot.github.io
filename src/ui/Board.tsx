@@ -1,3 +1,7 @@
+import type { CSSProperties, ReactNode } from 'react';
+import flowerSrc from '../assets/fleur-seule.png';
+import pieceBlack from '../assets/piece-noir.png';
+import pieceGold from '../assets/piece-or.png';
 import { coordToSquare, isKing, type Move, type Position } from '../engine';
 
 export interface BoardProps {
@@ -9,11 +13,15 @@ export interface BoardProps {
   pendingCaptures: Set<number>;
   /** Pièces qui doivent prendre (mises en évidence quand la prise est obligatoire). */
   mustCaptureFrom: Set<number>;
+  /** Case montrée par l'indice. */
+  hintSquare: number | null;
   lastMove: Move | null;
   flipped: boolean;
   showNumbers: boolean;
   disabled: boolean;
   onSquareClick: (sq: number) => void;
+  /** Contenu affiché par-dessus le plateau (fin de partie). */
+  overlay?: ReactNode;
 }
 
 export function Board(props: BoardProps) {
@@ -26,9 +34,11 @@ export function Board(props: BoardProps) {
     for (let vc = 0; vc < 10; vc++) {
       const r = flipped ? 9 - vr : vr;
       const c = flipped ? 9 - vc : vc;
+      // Position dans la texture de marbre : continue sur tout le plateau, comme dans la maquette.
+      const style = { '--r': vr, '--c': vc } as CSSProperties;
       const sq = coordToSquare(r, c);
       if (!sq) {
-        cells.push(<div key={`${r}-${c}`} className="sq light" aria-hidden="true" />);
+        cells.push(<div key={`${r}-${c}`} className="sq light" style={style} aria-hidden="true" />);
         continue;
       }
       const piece = position.board[sq];
@@ -37,6 +47,7 @@ export function Board(props: BoardProps) {
       else if (selectedPath.includes(sq)) classes.push('via');
       if (targets.has(sq)) classes.push('target');
       if (lastSquares.has(sq)) classes.push('last');
+      if (props.hintSquare === sq) classes.push('hint');
       if (!props.disabled && mustCaptureFrom.has(sq) && selectedPath.length === 0) classes.push('must');
 
       let label = `Case ${sq}`;
@@ -47,6 +58,7 @@ export function Board(props: BoardProps) {
           key={sq}
           type="button"
           className={classes.join(' ')}
+          style={style}
           onClick={() => props.onSquareClick(sq)}
           disabled={props.disabled}
           aria-label={label}
@@ -54,25 +66,34 @@ export function Board(props: BoardProps) {
           {showNumbers && <span className="num">{sq}</span>}
           {piece !== 0 && (
             <span
-              className={[
-                'piece',
-                piece > 0 ? 'white' : 'black',
-                isKing(piece) ? 'king' : '',
-                pendingCaptures.has(sq) ? 'doomed' : '',
-              ].join(' ')}
+              className={['piece', isKing(piece) ? 'king' : '', pendingCaptures.has(sq) ? 'doomed' : '']
+                .filter(Boolean)
+                .join(' ')}
             >
-              {isKing(piece) && <span className="crown">♛</span>}
+              {isKing(piece) && <img className="under" src={piece > 0 ? pieceGold : pieceBlack} alt="" />}
+              <img src={piece > 0 ? pieceGold : pieceBlack} alt="" />
+              {isKing(piece) && (
+                <svg className={`crown ${piece > 0 ? 'on-gold' : 'on-black'}`} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z" />
+                </svg>
+              )}
             </span>
           )}
-          {targets.has(sq) && piece === 0 && <span className="dot" />}
+          {targets.has(sq) && <span className="diamond" />}
         </button>,
       );
     }
   }
 
   return (
-    <div className="board" role="grid" aria-label="Damier">
-      {cells}
+    <div className="board-frame">
+      <img className="corner-flower tl" src={flowerSrc} alt="" />
+      <img className="corner-flower br" src={flowerSrc} alt="" />
+      <div className="board" role="grid" aria-label="Damier">
+        {cells}
+      </div>
+      {props.overlay}
     </div>
   );
 }
+

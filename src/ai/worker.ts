@@ -1,13 +1,15 @@
 /// <reference lib="webworker" />
 // Web Worker : l'ordinateur réfléchit ici, sans bloquer l'interface.
 import { parseFEN } from '../engine';
-import { chooseMove, type Level } from './levels';
+import { chooseMove, type Level, type LevelConfig } from './levels';
 
 export interface ThinkRequest {
   type: 'think';
   id: number;
   fen: string;
   level: Level;
+  /** Réglages particuliers (par exemple un temps plus court pour un indice). */
+  overrides?: Partial<LevelConfig>;
 }
 
 export type ThinkResponse =
@@ -31,7 +33,7 @@ ctx.onmessage = (event: MessageEvent<ThinkRequest>) => {
   if (req.type !== 'think') return;
   const start = performance.now();
   try {
-    const choice = chooseMove(parseFEN(req.fen), req.level);
+    const choice = chooseMove(parseFEN(req.fen), req.level, Math.random, req.overrides);
     const response: ThinkResponse = {
       type: 'result',
       id: req.id,

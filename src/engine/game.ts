@@ -23,7 +23,7 @@ export type DrawReason =
 
 export type GameStatus =
   | { kind: 'ongoing' }
-  | { kind: 'win'; winner: Side; reason: 'no-moves' }
+  | { kind: 'win'; winner: Side; reason: 'no-moves' | 'resignation' }
   | { kind: 'draw'; reason: DrawReason };
 
 export interface PlayedMove {
@@ -40,6 +40,8 @@ export class Game {
   private readonly positions: Position[];
   private readonly played: PlayedMove[] = [];
   private legalCache: Move[] | null = null;
+  /** Camp qui a abandonné, s'il y en a un. */
+  private resignedSide: Side | null = null;
 
   constructor(start: Position = initialPosition()) {
     this.positions = [start];
@@ -91,8 +93,22 @@ export class Game {
     return record;
   }
 
-  /** Annule le dernier demi-coup. Renvoie le coup annulé, ou undefined s'il n'y en a pas. */
+  /** Abandon d'un camp : l'adversaire gagne. */
+  resign(side: Side): void {
+    if (this.status().kind !== 'ongoing') throw new Error('La partie est terminée.');
+    this.resignedSide = side;
+  }
+
+  /** Retire un abandon. Renvoie vrai s'il y en avait un. */
+  cancelResignation(): boolean {
+    const had = this.resignedSide !== null;
+    this.resignedSide = null;
+    return had;
+  }
+
+  /** Annule le dernier demi-coup (et un éventuel abandon). Renvoie le coup annulé, ou undefined. */
   undo(): PlayedMove | undefined {
+    if (this.resignedSide !== null) this.resignedSide = null;
     if (this.played.length === 0) return undefined;
     this.positions.pop();
     this.legalCache = null;
@@ -101,6 +117,9 @@ export class Game {
 
   status(): GameStatus {
     const pos = this.position;
+    if (this.resignedSide !== null) {
+      return { kind: 'win', winner: this.resignedSide === WHITE ? BLACK : WHITE, reason: 'resignation' };
+    }
     if (this.legalMoves().length === 0) {
       return { kind: 'win', winner: pos.turn === WHITE ? BLACK : WHITE, reason: 'no-moves' };
     }

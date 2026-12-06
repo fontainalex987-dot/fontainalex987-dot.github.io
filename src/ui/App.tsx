@@ -1,16 +1,30 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import bouquetSrc from '../assets/fleurs-bouquet.png';
+import flowerSrc from '../assets/fleur-seule.png';
 import { AiClient } from '../ai/client';
-import { LEVELS, LEVEL_ORDER, type Level } from '../ai/levels';
-import { BLACK, Game, WHITE, type Side } from '../engine';
+import { LEVELS, type Level } from '../ai/levels';
+import { BLACK, Game, WHITE, countMaterial, type Side } from '../engine';
 import { Board } from './Board';
-import { historyRows, sideName, statusText } from './labels';
+import { coachView } from './coach';
 import {
-  clickSquare,
-  movableSquares,
-  pendingCaptures,
-  targetSquares,
-  type Selection,
-} from './selection';
+  ActionBar,
+  Brand,
+  CoachCard,
+  CoachPanel,
+  HistoryCard,
+  LevelCard,
+  LevelRing,
+  Players,
+  Rail,
+  SkillsCard,
+  TabBar,
+  type GameActions,
+  type PlayerInfo,
+} from './components';
+import { Icon } from './icons';
+import { historyRows } from './labels';
+import { NewGameDialog, type NewGameChoice } from './NewGameDialog';
+import { clickSquare, movableSquares, pendingCaptures, targetSquares, type Selection } from './selection';
 
 type Mode = 'ai' | 'pvp';
 
@@ -20,20 +34,25 @@ interface Settings {
   humanSide: Side;
 }
 
-const DEFAULT_SETTINGS: Settings = { mode: 'ai', level: 'moyen', humanSide: WHITE };
+const HINTS_PER_GAME = 3;
+const PLAYER_NAME = 'Alexandre';
 
 export function App() {
   const gameRef = useRef<Game>(new Game());
   const aiRef = useRef<AiClient | null>(null);
+  const hintAiRef = useRef<AiClient | null>(null);
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
+  const [settings, setSettings] = useState<Settings>({ mode: 'ai', level: 'moyen', humanSide: WHITE });
+  const [lastChoice, setLastChoice] = useState<NewGameChoice>({ mode: 'ai', level: 'moyen', color: 'white' });
+  const [dialogOpen, setDialogOpen] = useState(true);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [message, setMessage] = useState<string | undefined>();
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  const [draft, setDraft] = useState<Settings>(DEFAULT_SETTINGS);
-  const [flipped, setFlipped] = useState(false);
-  const [showNumbers, setShowNumbers] = useState(true);
   const [thinking, setThinking] = useState(false);
   const [aiInfo, setAiInfo] = useState<string | undefined>();
+  const [hintSquare, setHintSquare] = useState<number | null>(null);
+  const [hintsLeft, setHintsLeft] = useState(HINTS_PER_GAME);
+  const [hintLoading, setHintLoading] = useState(false);
+  const [overlayDismissed, setOverlayDismissed] = useState(false);
   const historyEndRef = useRef<HTMLDivElement>(null);
 
   const game = gameRef.current;
@@ -51,16 +70,27 @@ export function App() {
 
   const over = view.status.kind !== 'ongoing';
   const aiTurn = settings.mode === 'ai' && !over && view.position.turn !== settings.humanSide;
-  const lastMove = view.history.length ? view.history[view.history.length - 1].move : null;
+  const lastPlayed = view.history.length ? view.history[view.history.length - 1] : null;
+  const flipped = settings.mode === 'ai' && settings.humanSide === BLACK;
+
+  const clearTransient = () => {
+    setSelection(null);
+    setMessage(undefined);
+    setHintSquare(null);
+  };
 
   useEffect(() => {
     aiRef.current = new AiClient();
-    return () => aiRef.current?.dispose();
+    hintAiRef.current = new AiClient();
+    return () => {
+      aiRef.current?.dispose();
+      hintAiRef.current?.dispose();
+    };
   }, []);
 
   // Tour de l'ordinateur : on lui demande un coup dans le Web Worker.
   useEffect(() => {
-    if (!aiTurn || !aiRef.current) return;
+    if (!aiTurn || dialogOpen || !aiRef.current) return;
     let cancelled = false;
     setThinking(true);
     const minDelay = new Promise((r) => setTimeout(r, 350)); // laisse le temps de voir le coup précédent
@@ -73,7 +103,7 @@ export function App() {
             ? 'Ordinateur : coup forcé'
             : `Ordinateur : profondeur ${result.depth}, ${result.nodes.toLocaleString('fr-FR')} positions, ${result.ms} ms`,
         );
-        setSelection(null);
+        clearTransient();
         refresh();
       })
       .catch((err: unknown) => {
@@ -87,7 +117,7 @@ export function App() {
       aiRef.current?.cancelAll();
       setThinking(false);
     };
-  }, [aiTurn, game, settings.level, view.position]);
+  }, [aiTurn, dialogOpen, game, settings.level, view.position]);
 
   const onSquareClick = useCallback(
     (sq: number) => {
@@ -95,8 +125,7 @@ export function App() {
       const result = clickSquare(view.position, view.legal, selection, sq);
       if (result.kind === 'play') {
         game.play(result.move);
-        setSelection(null);
-        setMessage(undefined);
+        clearTransient();
         refresh();
       } else {
         setSelection(result.selection);
@@ -108,33 +137,73 @@ export function App() {
 
   const undo = useCallback(() => {
     aiRef.current?.cancelAll();
+    hintAiRef.current?.cancelAll();
+    setHintLoading(false);
+    if (game.cancelResignation()) {
+      clearTransient();
+      setOverlayDismissed(false);
+      refresh();
+      return;
+    }
     if (!game.undo()) return;
     // Contre l'ordinateur, on revient jusqu'au dernier coup du joueur.
     if (settings.mode === 'ai') {
       while (game.history.length > 0 && game.turn !== settings.humanSide) game.undo();
     }
-    setSelection(null);
-    setMessage(undefined);
+    clearTransient();
     setAiInfo(undefined);
+    setOverlayDismissed(false);
     refresh();
   }, [game, settings]);
 
-  const newGame = useCallback(() => {
-    if (game.history.length > 0 && !over && !window.confirm('Abandonner la partie en cours et recommencer ?')) {
-      return;
-    }
+  const resign = useCallback(() => {
+    if (over || !window.confirm('Abandonner la partie ?')) return;
     aiRef.current?.cancelAll();
+    game.resign(settings.mode === 'ai' ? settings.humanSide : game.turn);
+    clearTransient();
+    refresh();
+  }, [game, over, settings]);
+
+  const hint = useCallback(() => {
+    if (over || aiTurn || hintsLeft <= 0 || hintLoading || !hintAiRef.current) return;
+    setHintLoading(true);
+    const posAtRequest = game.position;
+    hintAiRef.current
+      .think(posAtRequest, 'difficile', { timeMs: 800 })
+      .then((result) => {
+        if (!result || game.position !== posAtRequest) return;
+        // L'indice montre une case à surveiller, pas le coup complet.
+        setHintSquare(result.move.from);
+        setHintsLeft((n) => n - 1);
+      })
+      .catch((err: unknown) => setMessage(`Indice indisponible : ${String(err)}`))
+      .finally(() => setHintLoading(false));
+  }, [aiTurn, game, hintLoading, hintsLeft, over]);
+
+  const startGame = useCallback((choice: NewGameChoice) => {
+    aiRef.current?.cancelAll();
+    hintAiRef.current?.cancelAll();
+    const humanSide: Side =
+      choice.color === 'white' ? WHITE : choice.color === 'black' ? BLACK : Math.random() < 0.5 ? WHITE : BLACK;
     gameRef.current = new Game();
-    setSettings(draft);
-    setFlipped(draft.mode === 'ai' && draft.humanSide === BLACK);
+    setLastChoice(choice);
+    setSettings({ mode: choice.mode, level: choice.level, humanSide });
     setSelection(null);
     setMessage(undefined);
+    setHintSquare(null);
+    setHintsLeft(HINTS_PER_GAME);
+    setHintLoading(false);
     setAiInfo(undefined);
+    setOverlayDismissed(false);
+    setDialogOpen(false);
     refresh();
-  }, [draft, game, over]);
+  }, []);
+
+  const openNewGame = useCallback(() => setDialogOpen(true), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (dialogOpen) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
@@ -145,118 +214,160 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo]);
+  }, [dialogOpen, undo]);
 
   useEffect(() => {
     historyEndRef.current?.scrollIntoView({ block: 'nearest' });
   }, [view.history.length]);
 
-  const rows = historyRows(view.history);
-  const opponent =
-    settings.mode === 'ai'
-      ? `Contre l’ordinateur (${LEVELS[settings.level].label}) · vous jouez les ${sideName(settings.humanSide)}`
-      : 'Deux joueurs sur le même écran';
-  const draftChanged =
-    draft.mode !== settings.mode || draft.level !== settings.level || draft.humanSide !== settings.humanSide;
+  // ---------- Données d'affichage ----------
+  const coach = coachView({
+    status: view.status,
+    turn: view.position.turn,
+    mode: settings.mode,
+    humanSide: settings.humanSide,
+    thinking: thinking || hintLoading,
+    mustCapture: view.mustCapture,
+    selection,
+    legal: view.legal,
+    message,
+    lastMove: lastPlayed,
+    hintSquare,
+    plies: view.history.length,
+  });
+  if (hintLoading && !thinking) {
+    coach.title = 'Je cherche un indice…';
+    coach.text = 'Un instant.';
+  }
+
+  const pieces = (side: Side) => {
+    const m = countMaterial(view.position, side);
+    return m.men + m.kings;
+  };
+  const player = (side: Side, isHuman: boolean): PlayerInfo => {
+    const color = side === WHITE ? 'Blancs' : 'Noirs';
+    if (settings.mode === 'pvp') {
+      return { name: color, detail: side === WHITE ? 'Joueur 1' : 'Joueur 2', side, pieces: pieces(side), active: !over && view.position.turn === side };
+    }
+    return {
+      name: isHuman ? PLAYER_NAME : 'Ordinateur',
+      detail: isHuman ? `${color} · toi` : `${color} · ${LEVELS[settings.level].label}`,
+      side,
+      pieces: pieces(side),
+      active: !over && view.position.turn === side,
+    };
+  };
+  const leftSide: Side = settings.mode === 'ai' ? settings.humanSide : WHITE;
+  const rightSide: Side = leftSide === WHITE ? BLACK : WHITE;
+  const left = player(leftSide, true);
+  const right = player(rightSide, false);
+
+  const actions: GameActions = {
+    canUndo: view.history.length > 0 || view.status.kind === 'win' && view.status.reason === 'resignation',
+    canResign: !over && !dialogOpen,
+    canHint: !over && !aiTurn && hintsLeft > 0 && !hintLoading && view.legal.length > 1,
+    hintsLeft,
+    onUndo: undo,
+    onResign: resign,
+    onHint: hint,
+  };
+
+  const overlay =
+    over && !overlayDismissed ? (
+      <div className="end-overlay" role="alertdialog" aria-labelledby="end-title">
+        <div className="end-box glass">
+          <h2 id="end-title" className={`tone-${coach.tone}`}>
+            {coach.title}
+          </h2>
+          <p>{coach.text}</p>
+          <div className="end-actions">
+            <button type="button" className="start-btn" onClick={openNewGame}>
+              Nouvelle partie
+            </button>
+            <button type="button" className="gold-btn" onClick={() => setOverlayDismissed(true)}>
+              Voir le plateau
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : null;
 
   return (
-    <div className="app">
-      <header className="top">
-        <h1>Dames</h1>
-        <span className="subtitle">{opponent}</span>
-      </header>
+    <div className="screen">
+      <Rail />
+      <div className="main">
+        <img className="bouquet left" src={bouquetSrc} alt="" />
+        <img className="bouquet right" src={bouquetSrc} alt="" />
 
-      <main className="layout">
-        <section className="board-wrap">
-          <Board
-            position={view.position}
-            selectedPath={selection?.path ?? []}
-            targets={targetSquares(view.legal, selection)}
-            pendingCaptures={pendingCaptures(view.legal, selection)}
-            mustCaptureFrom={view.mustCapture && !aiTurn ? movableSquares(view.legal) : new Set()}
-            lastMove={lastMove}
-            flipped={flipped}
-            showNumbers={showNumbers}
-            disabled={over || aiTurn}
-            onSquareClick={onSquareClick}
-          />
-        </section>
+        <header className="topbar">
+          <Brand />
+          <Players left={left} right={right} />
+          <button type="button" className="chip-btn" onClick={openNewGame}>
+            <Icon name="plus" size={18} color="#E8C676" />
+            Nouvelle partie
+          </button>
+        </header>
 
-        <aside className="panel">
-          <div className={`status ${over ? 'over' : ''}`} role="status" aria-live="polite">
-            {!over && <span className={`turn-dot ${view.position.turn === WHITE ? 'white' : 'black'}`} />}
-            {thinking ? 'L’ordinateur réfléchit…' : statusText(view.status, view.position.turn, view.mustCapture)}
-          </div>
-          {message && <div className="hint">{message}</div>}
-          {aiInfo && settings.mode === 'ai' && <div className="ai-info">{aiInfo}</div>}
+        <header className="m-header">
+          <img src={flowerSrc} alt="" />
+          <Brand compact />
+          <button type="button" className="chip-btn small" onClick={openNewGame} aria-label="Nouvelle partie">
+            <Icon name="plus" size={16} color="#E8C676" />
+            Partie
+          </button>
+          <LevelRing size={44} stroke={4} />
+        </header>
+        <div className="m-players">
+          <Players left={left} right={right} compact />
+        </div>
 
-          <div className="actions">
-            <button type="button" onClick={undo} disabled={view.history.length === 0} title="Annuler le dernier coup (Ctrl+Z)">
-              Annuler
-            </button>
-            <button type="button" onClick={() => setFlipped((f) => !f)}>
-              Retourner le plateau
-            </button>
-            <label className="toggle">
-              <input type="checkbox" checked={showNumbers} onChange={(e) => setShowNumbers(e.target.checked)} />
-              Numéros des cases
-            </label>
-          </div>
+        <div className="play">
+          <aside className="coach-col">
+            <CoachPanel view={coach} />
+          </aside>
 
-          <fieldset className="setup">
-            <legend>Nouvelle partie</legend>
-            <label>
-              Adversaire
-              <select value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value as Mode })}>
-                <option value="ai">Ordinateur</option>
-                <option value="pvp">Deux joueurs</option>
-              </select>
-            </label>
-            {draft.mode === 'ai' && (
-              <>
-                <label>
-                  Niveau
-                  <select value={draft.level} onChange={(e) => setDraft({ ...draft, level: e.target.value as Level })}>
-                    {LEVEL_ORDER.map((l) => (
-                      <option key={l} value={l}>
-                        {LEVELS[l].label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Je joue
-                  <select
-                    value={draft.humanSide}
-                    onChange={(e) => setDraft({ ...draft, humanSide: Number(e.target.value) as Side })}
-                  >
-                    <option value={WHITE}>les Blancs (je commence)</option>
-                    <option value={BLACK}>les Noirs</option>
-                  </select>
-                </label>
-              </>
-            )}
-            <button type="button" className={draftChanged ? 'primary' : ''} onClick={newGame}>
-              Commencer
-            </button>
-          </fieldset>
+          <section className="board-col">
+            <Board
+              position={view.position}
+              selectedPath={selection?.path ?? []}
+              targets={targetSquares(view.legal, selection)}
+              pendingCaptures={pendingCaptures(view.legal, selection)}
+              mustCaptureFrom={view.mustCapture && !aiTurn ? movableSquares(view.legal) : new Set()}
+              hintSquare={hintSquare}
+              lastMove={lastPlayed?.move ?? null}
+              flipped={flipped}
+              showNumbers
+              disabled={over || aiTurn}
+              onSquareClick={onSquareClick}
+              overlay={overlay}
+            />
+            <ActionBar actions={actions} />
+          </section>
 
-          <h2>Historique</h2>
-          <div className="history">
-            {rows.length === 0 && <p className="empty">Aucun coup joué.</p>}
-            <ol>
-              {rows.map((row) => (
-                <li key={row.number}>
-                  <span className="n">{row.number}.</span>
-                  <span className="mv">{row.white ?? '…'}</span>
-                  <span className="mv">{row.black ?? ''}</span>
-                </li>
-              ))}
-            </ol>
-            <div ref={historyEndRef} />
-          </div>
-        </aside>
-      </main>
+          <aside className="right-col">
+            <LevelCard />
+            <SkillsCard />
+            <HistoryCard rows={historyRows(view.history)}>
+              {aiInfo && settings.mode === 'ai' && <p className="ai-info">{aiInfo}</p>}
+              <div ref={historyEndRef} />
+            </HistoryCard>
+          </aside>
+        </div>
+
+        <div className="m-coach">
+          <CoachCard view={coach} actions={actions} />
+        </div>
+      </div>
+      <TabBar />
+
+      {dialogOpen && (
+        <NewGameDialog
+          initial={lastChoice}
+          canClose={version > 0}
+          onStart={startGame}
+          onClose={() => setDialogOpen(false)}
+        />
+      )}
     </div>
   );
 }
