@@ -1603,3 +1603,130 @@ h2 {
     max-height: none;
   }
 }
+
+/* ============ Compte et synchronisation ============ */
+.rail-btn,
+.tab-icon {
+  position: relative;
+}
+
+.tab-icon {
+  display: inline-flex;
+}
+
+.sync-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid #20060e;
+  background: var(--text-3);
+}
+.tab-icon .sync-badge {
+  top: -2px;
+  right: -4px;
+}
+
+.sync-badge.status-synced,
+.sync-line.status-synced .sync-dot {
+  background: var(--success);
+}
+.sync-badge.status-syncing,
+.sync-line.status-syncing .sync-dot {
+  background: var(--gold-2);
+}
+.sync-badge.status-error,
+.sync-line.status-error .sync-dot {
+  background: #e58a8a;
+}
+.sync-badge.status-signed-out {
+  display: none;
+}
+
+.account {
+  width: min(460px, 100%);
+}
+
+.sync-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.sync-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.account-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.account-body p {
+  margin: 0;
+  font-size: 15px;
+}
+
+.account-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gold-3);
+}
+
+.account-body input {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--gold-dark);
+  background: rgba(20, 4, 10, 0.7);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.account-body input:focus {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.account-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.account-error {
+  margin: 0;
+  font-size: 14px;
+  color: #e58a8a;
+}
+
+.account-info {
+  margin: 0;
+  font-size: 14px;
+  color: var(--success);
+}
+
+.account-note {
+  font-size: 12px !important;
+  color: var(--text-3);
+}
+
+/* La fenêtre Compte passe devant la fenêtre Nouvelle partie. */
+.dialog-backdrop.above {
+  z-index: 30;
+}

@@ -68,34 +68,116 @@ export class GameStore {
     return this.list().find((g) => g.status === 'ongoing');
   }
 
-  /** Enregistre une partie. Une analyse déjà calculée est conservée tant que les coups n'ont pas changé. */
-  save(game: SavedGame): void {
+  /**
+   * Enregistre une partie. Une analyse déjà calculée est conservée tant que les coups n'ont pas changé.
+   * Si rien n'a changé (mêmes coups, même état, mêmes indices), l'enregistrement existant est gardé
+   * tel quel : sa date de mise à jour reste celle du dernier vrai changement (utile pour la synchronisation).
+   * Renvoie vrai si quelque chose a été modifié.
+   */
+  save(game: SavedGame): boolean {
     const all = this.list();
     const previous = all.find((g) => g.id === game.id);
     let record = game;
     if (!game.analysis && previous?.analysis && sameMoves(previous.moves, game.moves)) {
       record = { ...game, analysis: previous.analysis };
     }
+    if (previous && sameContent(previous, record)) return false;
     this.write([record, ...all.filter((g) => g.id !== game.id)]);
+    this.forgetDeletion(game.id);
+    return true;
   }
 
   /** Ajoute l'analyse à une partie enregistrée. */
-  attachAnalysis(id: string, analysis: GameAnalysis): void {
+  attachAnalysis(id: string, analysis: GameAnalysis, now: Date = new Date()): void {
     const saved = this.get(id);
-    if (saved) this.save({ ...saved, analysis });
+    if (saved) this.save({ ...saved, analysis, updatedAt: now.toISOString() });
   }
 
-  remove(id: string): void {
+  /** Supprime une partie et garde une trace de la suppression (pour la propager aux autres appareils). */
+  remove(id: string, now: Date = new Date()): void {
+    const all = this.list();
+    if (!all.some((g) => g.id === id)) return;
+    this.write(all.filter((g) => g.id !== id));
+    const deletions = this.deletions().filter((d) => d.id !== id);
+    this.writeDeletions([...deletions, { id, deletedAt: now.toISOString() }]);
+  }
+
+  // ---------- Utilisé par la synchronisation ----------
+
+  /** Écrit une partie telle quelle (venue d'un autre appareil), sans changer sa date. */
+  put(game: SavedGame): void {
+    this.write([game, ...this.list().filter((g) => g.id !== game.id)]);
+    this.forgetDeletion(game.id);
+  }
+
+  /** Retire une partie supprimée sur un autre appareil (sans créer de trace locale). */
+  drop(id: string): void {
     this.write(this.list().filter((g) => g.id !== id));
+  }
+
+  /** Parties supprimées sur cet appareil et pas encore signalées au serveur. */
+  deletions(): Deletion[] {
+    try {
+      const data: unknown = JSON.parse(this.storage.getItem(this.deletedKey) ?? '[]');
+      if (!Array.isArray(data)) return [];
+      return data.filter(
+        (d): d is Deletion => !!d && typeof d.id === 'string' && typeof d.deletedAt === 'string',
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  forgetDeletions(ids: readonly string[]): void {
+    if (ids.length) this.writeDeletions(this.deletions().filter((d) => !ids.includes(d.id)));
+  }
+
+  private forgetDeletion(id: string) {
+    const deletions = this.deletions();
+    if (deletions.some((d) => d.id === id)) this.writeDeletions(deletions.filter((d) => d.id !== id));
+  }
+
+  private get deletedKey() {
+    return `${this.key}.deleted`;
   }
 
   private write(games: SavedGame[]) {
     this.storage.setItem(this.key, JSON.stringify(games));
   }
+
+  private writeDeletions(list: Deletion[]) {
+    if (list.length) this.storage.setItem(this.deletedKey, JSON.stringify(list));
+    else this.storage.removeItem(this.deletedKey);
+  }
+}
+
+export interface Deletion {
+  id: string;
+  deletedAt: string;
 }
 
 function sameMoves(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((m, i) => m === b[i]);
+}
+
+/** Même contenu, à la date de mise à jour près (l'ordre des clés ne compte pas : le serveur le change). */
+function sameContent(a: SavedGame, b: SavedGame): boolean {
+  return stableJson({ ...a, updatedAt: '' }) === stableJson({ ...b, updatedAt: '' });
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+export function isValidSavedGame(x: unknown): x is SavedGame {
+  return isSavedGame(x);
 }
 
 function isSavedGame(x: unknown): boolean {

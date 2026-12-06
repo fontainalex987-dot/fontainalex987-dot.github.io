@@ -4,29 +4,54 @@ import pieceBlack from '../assets/piece-noir.png';
 import pieceGold from '../assets/piece-or.png';
 import { WHITE, type Side } from '../engine';
 import type { CoachView } from './coach';
+import type { CloudStatus } from './useCloud';
 import { Icon, NAV_ITEMS } from './icons';
 import type { HistoryRow } from './labels';
 
 const SOON = 'Bientôt disponible';
 
-/** Rail d'icônes à gauche (PC). Seul « Jouer » existe pour l'instant. */
-export function Rail() {
+/** Navigation : « Jouer » est l'écran actuel, « Profil » ouvre le compte ; le reste viendra plus tard. */
+export interface NavProps {
+  onProfile: () => void;
+  /** État de la synchronisation (pastille sur l'icône Profil). */
+  syncStatus: CloudStatus;
+}
+
+const SYNC_LABEL: Record<CloudStatus, string> = {
+  'signed-out': 'non connecté',
+  syncing: 'synchronisation…',
+  synced: 'synchronisé',
+  offline: 'hors connexion',
+  error: 'erreur de synchronisation',
+};
+
+function navState(id: string, nav: NavProps) {
+  if (id === 'play') return { current: true, enabled: true, onClick: undefined, title: 'Jouer' };
+  if (id === 'profile')
+    return { current: false, enabled: true, onClick: nav.onProfile, title: `Profil et synchronisation (${SYNC_LABEL[nav.syncStatus]})` };
+  return { current: false, enabled: false, onClick: undefined, title: '' };
+}
+
+/** Rail d'icônes à gauche (PC). */
+export function Rail(nav: NavProps) {
   return (
     <nav className="rail" aria-label="Navigation principale">
       <img className="rail-logo" src={flowerSrc} alt="" />
       {NAV_ITEMS.map((item) => {
-        const current = item.id === 'play';
+        const st = navState(item.id, nav);
         return (
           <button
             key={item.id}
             type="button"
-            className={`rail-btn ${current ? 'current' : ''}`}
-            aria-label={item.label}
-            aria-current={current ? 'page' : undefined}
-            aria-disabled={!current}
-            title={current ? item.label : `${item.label} · ${SOON}`}
+            className={`rail-btn ${st.current ? 'current' : ''}`}
+            aria-label={st.title || item.label}
+            aria-current={st.current ? 'page' : undefined}
+            aria-disabled={!st.enabled}
+            title={st.title || `${item.label} · ${SOON}`}
+            onClick={st.onClick}
           >
             <Icon name={item.icon} size={22} />
+            {item.id === 'profile' && <span className={`sync-badge status-${nav.syncStatus}`} aria-hidden="true" />}
           </button>
         );
       })}
@@ -35,21 +60,25 @@ export function Rail() {
 }
 
 /** Barre d'onglets en bas (mobile). */
-export function TabBar() {
+export function TabBar(nav: NavProps) {
   return (
     <nav className="tabbar" aria-label="Navigation principale">
       {NAV_ITEMS.filter((i) => i.mobile).map((item) => {
-        const current = item.id === 'play';
+        const st = navState(item.id, nav);
         return (
           <button
             key={item.id}
             type="button"
-            className={current ? 'current' : ''}
-            aria-current={current ? 'page' : undefined}
-            aria-disabled={!current}
-            title={current ? item.label : `${item.label} · ${SOON}`}
+            className={st.current ? 'current' : ''}
+            aria-current={st.current ? 'page' : undefined}
+            aria-disabled={!st.enabled}
+            title={st.title || `${item.label} · ${SOON}`}
+            onClick={st.onClick}
           >
-            <Icon name={item.icon} size={24} />
+            <span className="tab-icon">
+              <Icon name={item.icon} size={24} />
+              {item.id === 'profile' && <span className={`sync-badge status-${nav.syncStatus}`} aria-hidden="true" />}
+            </span>
             {item.short}
           </button>
         );

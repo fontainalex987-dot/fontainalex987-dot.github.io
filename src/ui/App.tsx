@@ -5,6 +5,8 @@ import { AiClient } from '../ai/client';
 import { LEVELS, type Level } from '../ai/levels';
 import { BLACK, Game, WHITE, countMaterial, type Side } from '../engine';
 import type { GameAnalysis } from '../analysis/analyze';
+import type { SyncResult } from '../storage/sync';
+import { AccountDialog } from './AccountDialog';
 import { AnalysisView, type AnalysisProgress } from './AnalysisView';
 import { Board } from './Board';
 import { coachView } from './coach';
@@ -38,6 +40,7 @@ import {
   type SavedGame,
 } from '../storage/games';
 import { clickSquare, movableSquares, pendingCaptures, targetSquares, type Selection } from './selection';
+import { useCloud } from './useCloud';
 
 type Mode = 'ai' | 'pvp';
 
@@ -70,7 +73,7 @@ function loadCurrentGame(): { game: Game; meta: GameMeta } | null {
     return { game: restore(saved), meta: metaOf(saved) };
   } catch {
     // Sauvegarde illisible (format changé, coup refusé) : on la met de côté.
-    store.save({ ...saved, status: 'abandoned' });
+    store.save({ ...saved, status: 'abandoned', updatedAt: new Date().toISOString() });
     return null;
   }
 }
@@ -88,6 +91,7 @@ export function App() {
   const analysisAiRef = useRef<AiClient | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [analysisState, setAnalysisState] = useState<AnalysisState | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
   const [settings, setSettings] = useState<Settings>(
     boot ? { mode: boot.meta.mode, level: boot.meta.level, humanSide: boot.meta.humanSide } : { mode: 'ai', level: 'moyen', humanSide: WHITE },
@@ -108,6 +112,53 @@ export function App() {
   const [overlayDismissed, setOverlayDismissed] = useState(false);
   const historyEndRef = useRef<HTMLDivElement>(null);
 
+  /** Reprend une partie enregistrée (venue par exemple de l'autre appareil). */
+  const adopt = useCallback((saved: SavedGame, note?: string) => {
+    let restored: Game;
+    try {
+      restored = restore(saved);
+    } catch {
+      return;
+    }
+    aiRef.current?.cancelAll();
+    hintAiRef.current?.cancelAll();
+    const meta = metaOf(saved);
+    if (metaRef.current?.id !== meta.id) setAnalysisOpen(false);
+    gameRef.current = restored;
+    metaRef.current = meta;
+    setSettings({ mode: meta.mode, level: meta.level, humanSide: meta.humanSide });
+    setLastChoice(choiceOf(meta));
+    setHintsLeft(HINTS_PER_GAME - meta.hintsUsed);
+    setSelection(null);
+    setHintSquare(null);
+    setHintLoading(false);
+    setAiInfo(undefined);
+    setOverlayDismissed(false);
+    setDialogOpen(false);
+    setMessage(note);
+    refresh();
+  }, []);
+
+  /** Après une synchronisation : on suit la partie la plus récente, quel que soit l'appareil. */
+  const onPulled = useCallback(
+    (result: SyncResult) => {
+      const meta = metaRef.current;
+      const mine = meta ? store.get(meta.id) : undefined;
+      const newest = store.current();
+      if (newest && newest.id !== meta?.id && (!mine || newest.updatedAt > mine.updatedAt)) {
+        adopt(newest, 'Partie reprise depuis ton autre appareil.');
+        return;
+      }
+      if (meta && result.pulled.includes(meta.id) && mine) {
+        adopt(mine, 'Partie mise à jour depuis ton autre appareil.');
+      }
+    },
+    [adopt],
+  );
+
+  const cloud = useCloud(store, onPulled);
+  const { requestSync } = cloud;
+
   const game = gameRef.current;
   // `version` change à chaque coup : on recalcule l'état dérivé de la partie.
   const view = useMemo(() => {
@@ -126,15 +177,18 @@ export function App() {
     const meta = metaRef.current;
     if (!meta) return;
     if (game.history.length === 0 && game.status().kind === 'ongoing') {
-      store.remove(meta.id); // partie vide : rien à garder
+      if (store.get(meta.id)) {
+        store.remove(meta.id); // partie vide : rien à garder
+        requestSync();
+      }
       return;
     }
     try {
-      store.save(snapshot(game, { ...meta, hintsUsed: HINTS_PER_GAME - hintsLeft }));
+      if (store.save(snapshot(game, { ...meta, hintsUsed: HINTS_PER_GAME - hintsLeft }))) requestSync();
     } catch (err) {
       console.warn('Sauvegarde impossible', err);
     }
-  }, [game, version, hintsLeft]);
+  }, [game, version, hintsLeft, requestSync]);
 
   const over = view.status.kind !== 'ongoing';
   const aiTurn = settings.mode === 'ai' && !over && view.position.turn !== settings.humanSide;
@@ -256,7 +310,10 @@ export function App() {
     const humanSide: Side =
       choice.color === 'white' ? WHITE : choice.color === 'black' ? BLACK : Math.random() < 0.5 ? WHITE : BLACK;
     const previous = metaRef.current && store.get(metaRef.current.id);
-    if (previous && previous.status === 'ongoing') store.save({ ...previous, status: 'abandoned' });
+    if (previous && previous.status === 'ongoing') {
+      store.save({ ...previous, status: 'abandoned', updatedAt: new Date().toISOString() });
+      requestSync();
+    }
     metaRef.current = {
       id: newId(),
       createdAt: new Date().toISOString(),
@@ -277,7 +334,7 @@ export function App() {
     setOverlayDismissed(false);
     setDialogOpen(false);
     refresh();
-  }, []);
+  }, [requestSync]);
 
   const openNewGame = useCallback(() => {
     setAnalysisOpen(false);
@@ -316,17 +373,20 @@ export function App() {
       .then((analysis) => {
         if (!analysis) return;
         const current = store.get(target.id);
-        if (current && movesKey(current) === key) store.attachAnalysis(target.id, analysis);
+        if (current && movesKey(current) === key) {
+          store.attachAnalysis(target.id, analysis);
+          requestSync();
+        }
         setAnalysisState((st) => (sameTarget(st) ? { ...st!, analysis, progress: null } : st));
       })
       .catch((err: unknown) =>
         setAnalysisState((st) => (sameTarget(st) ? { ...st!, error: String(err) } : st)),
       );
-  }, [analysisState, game, hintsLeft]);
+  }, [analysisState, game, hintsLeft, requestSync]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialogOpen || analysisOpen) return;
+      if (dialogOpen || analysisOpen || accountOpen) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
@@ -337,7 +397,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [analysisOpen, dialogOpen, undo]);
+  }, [accountOpen, analysisOpen, dialogOpen, undo]);
 
   useEffect(() => {
     historyEndRef.current?.scrollIntoView({ block: 'nearest' });
@@ -423,7 +483,7 @@ export function App() {
 
   return (
     <div className="screen">
-      <Rail />
+      <Rail onProfile={() => setAccountOpen(true)} syncStatus={cloud.state.status} />
       <div className="main">
         <img className="bouquet left" src={bouquetSrc} alt="" />
         <img className="bouquet right" src={bouquetSrc} alt="" />
@@ -501,7 +561,8 @@ export function App() {
           </>
         )}
       </div>
-      <TabBar />
+      <TabBar onProfile={() => setAccountOpen(true)} syncStatus={cloud.state.status} />
+      {accountOpen && <AccountDialog cloud={cloud} onClose={() => setAccountOpen(false)} />}
 
       {dialogOpen && (
         <NewGameDialog
