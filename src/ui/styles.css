@@ -310,3 +310,60 @@ button {
     display: none;
   }
 }
+
+/* ---------- Réglages de partie (étape 3) ---------- */
+.ai-info {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+  opacity: 0.6;
+}
+
+.setup {
+  border: 1px solid rgba(201, 154, 69, 0.35);
+  border-radius: 10px;
+  padding: 10px 12px 12px;
+  margin: 0 0 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.setup legend {
+  font-family: Cinzel, Georgia, serif;
+  color: var(--gold-2);
+  padding: 0 6px;
+}
+
+.setup label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.setup select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--gold);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.setup button {
+  background: transparent;
+  color: var(--gold-2);
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  padding: 7px 14px;
+}
+
+.setup button.primary {
+  background: var(--gold);
+  color: #2b0a10;
+  font-weight: 600;
+}
