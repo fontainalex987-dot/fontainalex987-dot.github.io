@@ -24,6 +24,16 @@ import {
 import { Icon } from './icons';
 import { historyRows } from './labels';
 import { NewGameDialog, type NewGameChoice } from './NewGameDialog';
+import {
+  GameStore,
+  MemoryStorage,
+  browserStorage,
+  metaOf,
+  newId,
+  restore,
+  snapshot,
+  type GameMeta,
+} from '../storage/games';
 import { clickSquare, movableSquares, pendingCaptures, targetSquares, type Selection } from './selection';
 
 type Mode = 'ai' | 'pvp';
@@ -37,20 +47,47 @@ interface Settings {
 const HINTS_PER_GAME = 3;
 const PLAYER_NAME = 'Alexandre';
 
+const store = new GameStore(browserStorage() ?? new MemoryStorage());
+
+/** Au démarrage : reprend la dernière partie en cours, s'il y en a une. */
+function loadCurrentGame(): { game: Game; meta: GameMeta } | null {
+  const saved = store.current();
+  if (!saved) return null;
+  try {
+    return { game: restore(saved), meta: metaOf(saved) };
+  } catch {
+    // Sauvegarde illisible (format changé, coup refusé) : on la met de côté.
+    store.save({ ...saved, status: 'abandoned' });
+    return null;
+  }
+}
+
+function choiceOf(meta: GameMeta): NewGameChoice {
+  return { mode: meta.mode, level: meta.level, color: meta.humanSide === WHITE ? 'white' : 'black' };
+}
+
 export function App() {
-  const gameRef = useRef<Game>(new Game());
+  const [boot] = useState(loadCurrentGame);
+  const gameRef = useRef<Game>(boot?.game ?? new Game());
+  const metaRef = useRef<GameMeta | null>(boot?.meta ?? null);
   const aiRef = useRef<AiClient | null>(null);
   const hintAiRef = useRef<AiClient | null>(null);
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
-  const [settings, setSettings] = useState<Settings>({ mode: 'ai', level: 'moyen', humanSide: WHITE });
-  const [lastChoice, setLastChoice] = useState<NewGameChoice>({ mode: 'ai', level: 'moyen', color: 'white' });
-  const [dialogOpen, setDialogOpen] = useState(true);
+  const [settings, setSettings] = useState<Settings>(
+    boot ? { mode: boot.meta.mode, level: boot.meta.level, humanSide: boot.meta.humanSide } : { mode: 'ai', level: 'moyen', humanSide: WHITE },
+  );
+  const [lastChoice, setLastChoice] = useState<NewGameChoice>(
+    boot ? choiceOf(boot.meta) : { mode: 'ai', level: 'moyen', color: 'white' },
+  );
+  const [dialogOpen, setDialogOpen] = useState(!boot);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [message, setMessage] = useState<string | undefined>();
+  const [message, setMessage] = useState<string | undefined>(
+    boot && boot.game.history.length > 0 ? 'Partie reprise là où tu l’avais laissée.' : undefined,
+  );
   const [thinking, setThinking] = useState(false);
   const [aiInfo, setAiInfo] = useState<string | undefined>();
   const [hintSquare, setHintSquare] = useState<number | null>(null);
-  const [hintsLeft, setHintsLeft] = useState(HINTS_PER_GAME);
+  const [hintsLeft, setHintsLeft] = useState(HINTS_PER_GAME - (boot?.meta.hintsUsed ?? 0));
   const [hintLoading, setHintLoading] = useState(false);
   const [overlayDismissed, setOverlayDismissed] = useState(false);
   const historyEndRef = useRef<HTMLDivElement>(null);
@@ -67,6 +104,21 @@ export function App() {
       history: [...game.history],
     };
   }, [game, version]);
+
+  // Sauvegarde automatique après chaque coup, annulation, abandon ou indice.
+  useEffect(() => {
+    const meta = metaRef.current;
+    if (!meta) return;
+    if (game.history.length === 0 && game.status().kind === 'ongoing') {
+      store.remove(meta.id); // partie vide : rien à garder
+      return;
+    }
+    try {
+      store.save(snapshot(game, { ...meta, hintsUsed: HINTS_PER_GAME - hintsLeft }));
+    } catch (err) {
+      console.warn('Sauvegarde impossible', err);
+    }
+  }, [game, version, hintsLeft]);
 
   const over = view.status.kind !== 'ongoing';
   const aiTurn = settings.mode === 'ai' && !over && view.position.turn !== settings.humanSide;
@@ -185,6 +237,16 @@ export function App() {
     hintAiRef.current?.cancelAll();
     const humanSide: Side =
       choice.color === 'white' ? WHITE : choice.color === 'black' ? BLACK : Math.random() < 0.5 ? WHITE : BLACK;
+    const previous = metaRef.current && store.get(metaRef.current.id);
+    if (previous && previous.status === 'ongoing') store.save({ ...previous, status: 'abandoned' });
+    metaRef.current = {
+      id: newId(),
+      createdAt: new Date().toISOString(),
+      mode: choice.mode,
+      level: choice.level,
+      humanSide,
+      hintsUsed: 0,
+    };
     gameRef.current = new Game();
     setLastChoice(choice);
     setSettings({ mode: choice.mode, level: choice.level, humanSide });
@@ -363,7 +425,7 @@ export function App() {
       {dialogOpen && (
         <NewGameDialog
           initial={lastChoice}
-          canClose={version > 0}
+          canClose={metaRef.current !== null}
           onStart={startGame}
           onClose={() => setDialogOpen(false)}
         />
