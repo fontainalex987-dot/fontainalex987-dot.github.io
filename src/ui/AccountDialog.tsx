@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { MAX_NAME_LENGTH, cleanName } from '../storage/profile';
 import { Icon } from './icons';
 import type { Cloud } from './useCloud';
 
@@ -15,8 +16,21 @@ function timeText(d: Date | null): string {
 }
 
 /** Fenêtre « Compte et synchronisation » (Profil). */
-export function AccountDialog({ cloud, onClose }: { cloud: Cloud; onClose: () => void }) {
+export function AccountDialog({
+  cloud,
+  playerName,
+  onRename,
+  onClose,
+}: {
+  cloud: Cloud;
+  /** Prénom du joueur sur cet appareil (null avant le premier lancement). */
+  playerName: string | null;
+  onRename: (name: string) => void;
+  onClose: () => void;
+}) {
   const { state } = cloud;
+  const [name, setName] = useState(playerName ?? '');
+  const [renamed, setRenamed] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,9 +70,43 @@ export function AccountDialog({ cloud, onClose }: { cloud: Cloud; onClose: () =>
           <Icon name="close" />
         </button>
         <div className="dialog-head">
-          <h1 id="account-title">COMPTE</h1>
-          <span>Synchronisation des parties entre le PC et le téléphone</span>
+          <h1 id="account-title">PROFIL</h1>
+          <span>Ton prénom et la sauvegarde de tes parties</span>
         </div>
+
+        {playerName !== null && (
+          <form
+            className="account-body account-name"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!cleanName(name)) return;
+              onRename(cleanName(name));
+              setRenamed(true);
+            }}
+          >
+            <label>
+              Ton prénom
+              <input
+                type="text"
+                maxLength={MAX_NAME_LENGTH}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setRenamed(false);
+                }}
+              />
+            </label>
+            <button type="submit" className="gold-btn" disabled={!cleanName(name) || cleanName(name) === playerName}>
+              Enregistrer
+            </button>
+            {renamed && <p className="account-info">C’est noté !</p>}
+          </form>
+        )}
+
+        <h2 className="account-sub">Sauvegarde en ligne</h2>
+        <p className="account-note">
+          Avec un compte, tes parties sont gardées en sécurité et tu les retrouves sur le PC et le téléphone. Chaque joueur crée son propre compte.
+        </p>
 
         <p className={`sync-line status-${state.status}`}>
           <span className="sync-dot" aria-hidden="true" />

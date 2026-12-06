@@ -113,9 +113,9 @@ export const SKILL_LABELS: Record<SkillId, string> = {
 
 export const SKILL_HELP: Record<SkillId, string> = {
   vision: 'coups qui ne laissent pas une prise immédiate à l’adversaire',
-  anticipation: 'coups qui ne perdent pas de matériel quelques coups plus tard',
+  anticipation: 'coups qui ne font pas perdre de pions quelques coups plus tard',
   strategy: 'coups qui ne laissent pas de pion sans appui',
-  decision: 'coups justes (proches du meilleur coup du moteur)',
+  decision: 'coups justes (proches du meilleur coup)',
 };
 
 /** En dessous, les compétences ne sont pas affichées (pas assez de données pour être parlantes). */
@@ -154,11 +154,11 @@ export function skills(games: readonly SavedGame[]): Skills {
 export type ErrorId = 'instinctive' | 'missed-capture' | 'missed-combination' | 'unsupported' | 'missed-gain';
 
 export const ERROR_LABELS: Record<ErrorId, string> = {
-  instinctive: 'Coups instinctifs, sans vérifier la réponse adverse',
+  instinctive: 'Coups joués trop vite, sans regarder la réponse adverse',
   'missed-capture': 'Prises adverses non anticipées',
   'missed-combination': 'Combinaisons adverses non vues',
   unsupported: 'Pions laissés sans appui',
-  'missed-gain': 'Gains de matériel manqués',
+  'missed-gain': 'Pions à gagner que tu n’as pas vus',
 };
 
 export interface FrequentError {

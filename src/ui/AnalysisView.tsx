@@ -166,7 +166,7 @@ export function AnalysisView(props: AnalysisViewProps) {
               <div className="an-stats">
                 <div className="an-stat">
                   <strong>{s ? s.instinctive : '–'}</strong>
-                  <span>coup{s && s.instinctive > 1 ? 's' : ''} instinctif{s && s.instinctive > 1 ? 's' : ''}</span>
+                  <span>coup{s && s.instinctive > 1 ? 's' : ''} trop rapide{s && s.instinctive > 1 ? 's' : ''}</span>
                 </div>
                 <div className="an-stat">
                   <strong>{s && s.analyzed ? `${s.accuracy} %` : '–'}</strong>
@@ -187,7 +187,7 @@ export function AnalysisView(props: AnalysisViewProps) {
               ) : (
                 <>
                   <p>
-                    Le moteur rejoue la partie et compare chacun de tes coups au meilleur coup qu’il trouve…
+                    L’ordinateur rejoue ta partie et compare chacun de tes coups au meilleur coup qu’il trouve…
                   </p>
                   <div className="an-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress?.total ?? 1} aria-valuenow={progress?.done ?? 0}>
                     <span style={{ width: `${progress && progress.total ? (100 * progress.done) / progress.total : 0}%` }} />
@@ -248,7 +248,7 @@ export function AnalysisView(props: AnalysisViewProps) {
               <section className="an-card">
                 <h2>À revoir</h2>
                 {review.length === 0 ? (
-                  <p className="an-empty">Aucun coup instinctif détecté. Bravo !</p>
+                  <p className="an-empty">Aucun coup joué trop vite. Bravo !</p>
                 ) : (
                   <div className="an-rows">
                     {review.map((m) => (
@@ -282,7 +282,7 @@ export function AnalysisView(props: AnalysisViewProps) {
                   <Icon name="coach" size={18} color="#E8C676" />
                 </span>
                 <span>
-                  {moveNote ? 'Entraîneur Claude' : 'Entraîneur'} · coup {selected.moveNumber}
+                  {moveNote ? 'Explication de Claude' : 'Le coach'} · coup {selected.moveNumber}
                   {saved.mode === 'pvp' ? ` (${sideName(selected.side)})` : ''}
                 </span>
               </div>
@@ -318,7 +318,7 @@ export function AnalysisView(props: AnalysisViewProps) {
                 </button>
               </div>
               <span className="an-note">
-                {moveNote ? 'Réponse de Claude recollée par toi ; les suites de coups viennent du moteur.' : 'Analyse du moteur.'}
+                {moveNote ? 'Réponse de Claude recollée par toi ; les suites de coups viennent de l’ordinateur.' : 'Analyse faite par l’ordinateur.'}
               </span>
             </section>
           )}

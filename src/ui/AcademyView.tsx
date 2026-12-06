@@ -28,7 +28,7 @@ export function AcademyView({ exercises, results, pendingAnalyses, focus, onStar
     <div className="page academy-page">
       <header className="an-header">
         <h1>ACADÉMIE</h1>
-        <span className="an-sub">Des exercices tirés de tes vraies erreurs</span>
+        <span className="an-sub">Rejoue les positions où tu t’es trompé</span>
         <img className="an-garland" src={guirlandeSrc} alt="" />
       </header>
 
@@ -39,7 +39,7 @@ export function AcademyView({ exercises, results, pendingAnalyses, focus, onStar
             <h2>{daily.category.title}</h2>
             <p>
               {daily.exercises.length} position{daily.exercises.length > 1 ? 's' : ''} · environ {daily.exercises.length * 2} minutes
-              · choisi car c’est ta première source de coups perdus ({daily.open} coup{daily.open > 1 ? 's' : ''} instinctif
+              · choisi car c’est ta première source de coups perdus ({daily.open} coup{daily.open > 1 ? 's' : ''} trop rapide
               {daily.open > 1 ? 's' : ''} à corriger).
             </p>
             <span className="ac-xp">+{XP_EXERCISE} XP par position réussie (jusqu’à +{XP_EXERCISE * daily.exercises.length} XP)</span>
@@ -52,7 +52,7 @@ export function AcademyView({ exercises, results, pendingAnalyses, focus, onStar
         ) : (
           <>
             <p>
-              Les exercices viennent des coups instinctifs repérés dans tes parties analysées.
+              Les exercices viennent des coups joués trop vite dans tes parties : tu rejoues la position pour trouver le bon coup.
               {pendingAnalyses > 0
                 ? ` ${pendingAnalyses} partie${pendingAnalyses > 1 ? 's' : ''} en cours d’analyse…`
                 : ' Aucun pour l’instant : joue une partie contre l’ordinateur.'}

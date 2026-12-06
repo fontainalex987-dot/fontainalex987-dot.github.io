@@ -994,7 +994,13 @@ h2 {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
 }
 
-.start-btn:hover {
+.start-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  filter: grayscale(0.4);
+}
+
+.start-btn:hover:not(:disabled) {
   filter: brightness(1.06);
 }
 
@@ -2274,4 +2280,262 @@ h2 {
 .ex-panel b,
 .hi-main b {
   white-space: nowrap;
+}
+
+/* ---------- Premier lancement (prénom + expérience) ---------- */
+.welcome {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(20, 4, 10, 0.86);
+}
+.welcome-box {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 26px 24px 20px;
+  background: rgba(32, 6, 14, 0.96);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.welcome-pieces {
+  display: flex;
+  gap: 10px;
+}
+.welcome-pieces img {
+  width: 54px;
+  height: 54px;
+}
+.welcome-box h1 {
+  margin: 6px 0 0;
+  font-size: 26px;
+  letter-spacing: 0.08em;
+}
+.welcome-garland {
+  width: 200px;
+  max-width: 60%;
+  max-height: 56px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.welcome-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 8px;
+}
+.welcome-form p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.welcome-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--gold-3);
+}
+.welcome-form input {
+  height: 50px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--gold-dark);
+  background: rgba(20, 4, 10, 0.7);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+}
+.welcome-form input:focus {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.welcome-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.welcome-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 14px 16px;
+  border: 1px solid var(--gold-dark);
+  border-radius: 12px;
+  background: rgba(20, 4, 10, 0.55);
+  color: var(--text);
+  cursor: pointer;
+}
+.welcome-choice:hover,
+.welcome-choice:focus-visible {
+  border-color: var(--gold-2);
+  background: rgba(201, 154, 69, 0.16);
+}
+.welcome-choice strong {
+  font-size: 16px;
+  color: var(--gold-3);
+}
+.welcome-choice span {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.welcome-account {
+  margin-top: 10px;
+}
+
+/* ---------- Profil ---------- */
+.account-name {
+  margin-bottom: 14px;
+}
+.account-sub {
+  margin: 4px 0 6px !important;
+}
+
+/* ---------- Accueil ---------- */
+.home-hero {
+  border-width: 2px;
+}
+.home-hero h2 {
+  font-size: 24px;
+}
+.home-hero .start-btn {
+  max-width: 320px;
+}
+.home-hero .link-btn {
+  align-self: flex-start;
+}
+.home-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 16px;
+}
+.home-today {
+  grid-row: span 2;
+}
+.home-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(201, 154, 69, 0.18);
+}
+.home-check {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--gold-dark);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: #14040a;
+}
+.home-step.done .home-check {
+  border-color: var(--success);
+  background: var(--success);
+}
+.home-step-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.home-step-text b {
+  font-size: 15px;
+  color: var(--gold-3);
+}
+.home-step.done .home-step-text b {
+  color: var(--success);
+}
+.home-step-text span {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.home-step .gold-btn {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.home-level-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.home-last .gold-btn {
+  align-self: flex-start;
+  height: 42px;
+  font-size: 13px;
+}
+.home-tip .link-btn {
+  align-self: flex-start;
+}
+
+/* ---------- Guide des règles ---------- */
+.rules-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rules-step {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--gold-dark);
+  background: rgba(20, 4, 10, 0.55);
+  color: var(--text-2);
+  font-weight: 700;
+  cursor: pointer;
+}
+.rules-step.done {
+  border-color: var(--success);
+  color: var(--success);
+}
+.rules-step.current {
+  border: 2px solid var(--gold-2);
+  color: var(--gold-3);
+  background: rgba(201, 154, 69, 0.16);
+}
+.rules-card h2 {
+  font-size: 22px;
+}
+.rules-card p {
+  font-size: 15px !important;
+}
+.rules-goal {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--gold-dark);
+  background: rgba(20, 4, 10, 0.5);
+}
+.rules-success {
+  font-weight: 600;
+}
+
+@media (max-width: 1199px) {
+  .home-grid {
+    grid-template-columns: 1fr;
+  }
+  .home-today {
+    grid-row: auto;
+  }
+  .home-hero .start-btn {
+    max-width: none;
+  }
 }

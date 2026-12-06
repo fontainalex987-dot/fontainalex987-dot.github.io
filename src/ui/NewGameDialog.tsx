@@ -14,9 +14,9 @@ export interface NewGameChoice {
 }
 
 const LEVEL_TEXT: Record<Level, { text: string; badge: string }> = {
-  facile: { text: 'Le moteur joue vite et fait des erreurs. Pour s’échauffer.', badge: 'Profondeur 2' },
-  moyen: { text: 'Il voit les prises simples mais tombe dans les pièges à deux coups.', badge: 'Profondeur 4' },
-  difficile: { text: 'Il punit chaque coup joué sans regarder la réponse.', badge: '1,5 s de calcul' },
+  facile: { text: 'Il fait souvent des erreurs. Idéal pour débuter.', badge: 'Débutant' },
+  moyen: { text: 'Il voit les prises simples, mais tombe dans les petits pièges.', badge: 'Intermédiaire' },
+  difficile: { text: 'Il profite de chaque coup joué trop vite.', badge: 'Confirmé' },
 };
 
 /** Fenêtre « Nouvelle partie » (version simple ; l'écran complet de la maquette viendra plus tard). */

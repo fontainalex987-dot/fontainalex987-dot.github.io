@@ -25,7 +25,7 @@ function detail(g: SavedGame): string {
   const parts = [`${n} coup${n > 1 ? 's' : ''}`];
   if (g.analysis) {
     const k = g.analysis.summary.instinctive;
-    parts.push(`${k} coup${k > 1 ? 's' : ''} instinctif${k > 1 ? 's' : ''}`);
+    parts.push(`${k} coup${k > 1 ? 's' : ''} trop rapide${k > 1 ? 's' : ''}`);
   } else if (g.status === 'finished') {
     parts.push('pas encore analysée');
   }

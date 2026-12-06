@@ -36,19 +36,19 @@ export function reasonText(r: Reason, a: MoveFacts): string {
       return `${a.best} gagnait ${piecesText(r.pieces)}.`;
     case 'avoided-capture':
       return r.traps === 1
-        ? 'Un autre coup laissait l’adversaire prendre et gagner du matériel : tu l’as évité.'
-        : `${r.traps} autres coups laissaient l’adversaire prendre et gagner du matériel : tu les as évités.`;
+        ? 'Un autre coup laissait l’adversaire prendre des pions : tu l’as évité.'
+        : `${r.traps} autres coups laissaient l’adversaire prendre des pions : tu les as évités.`;
     case 'wins-material':
       return `Tu gagnes ${piecesText(r.pieces)}.`;
     case 'best-move':
-      return 'C’est le coup préféré du moteur.';
+      return 'C’est le meilleur coup selon l’ordinateur.';
   }
 }
 
 /** Étiquette courte d'un coup bien joué (liste « Bien joué »). */
 export function goodLabel(a: MoveFacts): string {
   if (a.reasons.some((r) => r.code === 'avoided-capture')) return 'Prise adverse évitée';
-  if (a.reasons.some((r) => r.code === 'wins-material')) return 'Gain de matériel';
+  if (a.reasons.some((r) => r.code === 'wins-material')) return 'Gain de pions';
   return a.verdict === 'best' ? 'Meilleur coup' : 'Coup juste';
 }
 
@@ -66,7 +66,7 @@ export function explainMove(a: MoveFacts): string[] {
   if (a.verdict === 'forced') return [`${a.played} était le seul coup possible.`];
   const reasons = a.reasons.map((r) => reasonText(r, a));
   if (a.verdict === 'best' || a.verdict === 'good') {
-    return [`Tu as joué ${a.played}.`, ...reasons, ...(a.verdict === 'good' ? [`Le moteur préférait ${a.best}, mais l’écart est minime.`] : [])];
+    return [`Tu as joué ${a.played}.`, ...reasons, ...(a.verdict === 'good' ? [`L’ordinateur préférait ${a.best}, mais l’écart est minime.`] : [])];
   }
   const lines = [`Tu as joué ${a.played}.`, ...reasons];
   if (!a.reasons.some((r) => r.code === 'best-wins-material')) {

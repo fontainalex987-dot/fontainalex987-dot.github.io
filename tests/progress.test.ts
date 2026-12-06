@@ -153,7 +153,7 @@ describe('compétences et erreurs fréquentes', () => {
     expect(s.moves).toBe(10);
     expect(s.values).toEqual({ vision: 80, anticipation: 90, strategy: 90, decision: 70 });
     expect(frequentErrors([g])).toEqual([
-      { id: 'instinctive', label: 'Coups instinctifs, sans vérifier la réponse adverse', count: 3 },
+      { id: 'instinctive', label: 'Coups joués trop vite, sans regarder la réponse adverse', count: 3 },
       { id: 'missed-capture', label: 'Prises adverses non anticipées', count: 2 },
       { id: 'missed-combination', label: 'Combinaisons adverses non vues', count: 1 },
     ]);

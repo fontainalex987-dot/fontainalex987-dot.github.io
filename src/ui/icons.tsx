@@ -1,5 +1,6 @@
 // Icônes reprises des maquettes (design/reference).
 export const ICONS = {
+  home: 'M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5',
   play: 'M4 4l16 16M20 4L4 20',
   academy: 'M3 5h7a2 2 0 012 2v12a2 2 0 00-2-2H3V5zM21 5h-7a2 2 0 00-2 2v12a2 2 0 012-2h7V5z',
   coach: 'M12 3a5 5 0 00-5 5v1a4 4 0 000 8 4 4 0 005 4zM12 3a5 5 0 015 5v1a4 4 0 010 8 4 4 0 01-5 4zM12 3v18',
@@ -54,9 +55,10 @@ export function Icon({
 }
 
 export const NAV_ITEMS: { id: string; label: string; short: string; icon: IconName; mobile: boolean }[] = [
+  { id: 'home', label: 'Accueil', short: 'Accueil', icon: 'home', mobile: true },
   { id: 'play', label: 'Jouer', short: 'Jouer', icon: 'play', mobile: true },
   { id: 'academy', label: 'Académie', short: 'Académie', icon: 'academy', mobile: true },
-  { id: 'coach', label: 'Entraîneur IA', short: 'Coach', icon: 'coach', mobile: true },
+  { id: 'coach', label: 'Bilan de partie', short: 'Bilan', icon: 'coach', mobile: false },
   { id: 'progress', label: 'Progression', short: 'Progrès', icon: 'progress', mobile: true },
   { id: 'history', label: 'Historique', short: 'Historique', icon: 'history', mobile: false },
   { id: 'profile', label: 'Profil', short: 'Profil', icon: 'profile', mobile: true },

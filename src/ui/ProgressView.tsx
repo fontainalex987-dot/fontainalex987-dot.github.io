@@ -134,14 +134,14 @@ export function ProgressView(props: ProgressViewProps) {
                 {xpText(progress!.xp)} XP · niveau {level.level} · plus que {xpText(level.toNext)} XP avant le niveau {level.level + 1}
               </span>
               <span className="an-meta">
-                XP calculée par le serveur à partir de tes parties contre l’ordinateur et de tes exercices réussis.
+                Tu gagnes de l’XP à chaque partie contre l’ordinateur et à chaque exercice réussi.
               </span>
             </>
           ) : (
             <span className="pr-xp">
               {props.signedIn
-                ? 'Calcul de ton XP sur le serveur…'
-                : 'Connecte-toi (Profil) pour calculer ton XP : elle est calculée sur le serveur, pas dans le navigateur.'}
+                ? 'Calcul de ton XP…'
+                : 'Crée ton compte (Profil) pour suivre ton XP et ton niveau.'}
             </span>
           )}
         </div>
@@ -195,7 +195,7 @@ export function ProgressView(props: ProgressViewProps) {
               ))}
             </div>
           ) : (
-            <p className="an-empty">Disponible une fois connecté : l’XP vient du serveur.</p>
+            <p className="an-empty">Disponible une fois ton compte créé (Profil).</p>
           )}
           <span className="an-meta">XP gagnés par jour</span>
         </section>

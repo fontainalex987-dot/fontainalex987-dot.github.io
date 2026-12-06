@@ -5,13 +5,18 @@ import { AiClient } from '../ai/client';
 import { LEVELS, type Level } from '../ai/levels';
 import { BLACK, Game, WHITE, countMaterial, parseFEN, type Side } from '../engine';
 import type { GameAnalysis, MoveAnalysis } from '../analysis/analyze';
-import { buildExercises, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
-import { skills as computeSkills, dayKey } from '../progress/stats';
+import { buildExercises, dailySet, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
+import { skills as computeSkills, dayKey, dayStreaks } from '../progress/stats';
+import { dailyPlan, levelAdvice } from '../progress/coachPlan';
+import { ProfileStore, type Experience, type Profile } from '../storage/profile';
 import { levelInfo } from '../progress/xp';
 import { ExerciseStore } from '../storage/exercises';
 import { AcademyView } from './AcademyView';
 import { ExerciseView } from './ExerciseView';
 import { HistoryView } from './HistoryView';
+import { HomeView } from './HomeView';
+import { RulesView } from './RulesView';
+import { WelcomeView } from './WelcomeView';
 import { ProgressView } from './ProgressView';
 import type { SyncResult } from '../storage/sync';
 import { AccountDialog } from './AccountDialog';
@@ -60,10 +65,10 @@ interface Settings {
 }
 
 const HINTS_PER_GAME = 3;
-const PLAYER_NAME = 'Alexandre';
 
 const store = new GameStore(browserStorage() ?? new MemoryStorage());
 const exerciseStore = new ExerciseStore(browserStorage() ?? new MemoryStorage());
+const profileStore = new ProfileStore(browserStorage() ?? new MemoryStorage());
 
 /** Séance d'exercices en cours (Académie). */
 interface ExerciseSession {
@@ -111,7 +116,8 @@ export function App() {
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [analysisState, setAnalysisState] = useState<AnalysisState | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [screen, setScreen] = useState<ScreenId>('play');
+  const [profile, setProfile] = useState<Profile | null>(() => profileStore.get());
+  const [screen, setScreen] = useState<ScreenId>('home');
   const [session, setSession] = useState<ExerciseSession | null>(null);
   const [academyFocus, setAcademyFocus] = useState<CategoryId | null>(null);
   /** Change quand les parties ou les exercices enregistrés changent (analyse, synchro, exercice). */
@@ -126,7 +132,7 @@ export function App() {
   const [lastChoice, setLastChoice] = useState<NewGameChoice>(
     boot ? choiceOf(boot.meta) : { mode: 'ai', level: 'moyen', color: 'white' },
   );
-  const [dialogOpen, setDialogOpen] = useState(!boot);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [message, setMessage] = useState<string | undefined>(
     boot && boot.game.history.length > 0 ? 'Partie reprise là où tu l’avais laissée.' : undefined,
@@ -254,11 +260,7 @@ export function App() {
       .then(([result]) => {
         if (cancelled || !result) return;
         game.play(result.move);
-        setAiInfo(
-          result.forced
-            ? 'Ordinateur : coup forcé'
-            : `Ordinateur : profondeur ${result.depth}, ${result.nodes.toLocaleString('fr-FR')} positions, ${result.ms} ms`,
-        );
+        setAiInfo(result.forced ? 'L’ordinateur n’avait qu’un seul coup possible.' : undefined);
         clearTransient();
         refresh();
       })
@@ -499,6 +501,30 @@ export function App() {
     if (playingNow && backgroundId) backgroundAiRef.current?.cancelAll();
   }, [playingNow, backgroundId]);
 
+  // ---------- Profil et accueil ----------
+  const playerName = profile?.name ?? 'Toi';
+  const advice = useMemo(() => levelAdvice(games, profile?.experience ?? 'rules'), [games, profile]);
+  const daily = useMemo(() => dailySet(exercises, results), [exercises, results]);
+  const plan = dailyPlan(games, results, daily !== null);
+  const streak = useMemo(
+    () => dayStreaks([...games.filter((g) => g.moves.length > 0).map((g) => dayKey(g.createdAt)), ...exerciseDays]).current,
+    [games, exerciseDays],
+  );
+
+  const finishWelcome = useCallback((name: string, experience: Experience) => {
+    const saved = profileStore.save({ name, experience, lessonsDone: profileStore.get()?.lessonsDone ?? [], createdAt: new Date().toISOString() });
+    setProfile(saved);
+    setScreen(experience === 'new' ? 'rules' : 'home');
+    window.scrollTo(0, 0);
+  }, []);
+
+  const renamePlayer = useCallback((name: string) => {
+    const current = profileStore.get();
+    if (current) setProfile(profileStore.save({ ...current, name }));
+  }, []);
+
+  const lessonDone = useCallback((n: number) => setProfile(profileStore.lessonDone(n)), []);
+
   const navigate = useCallback(
     (id: ScreenId) => {
       if (id === 'profile') {
@@ -604,7 +630,7 @@ export function App() {
       return { name: color, detail: side === WHITE ? 'Joueur 1' : 'Joueur 2', side, pieces: pieces(side), active: !over && view.position.turn === side };
     }
     return {
-      name: isHuman ? PLAYER_NAME : 'Ordinateur',
+      name: isHuman ? playerName : 'Ordinateur',
       detail: isHuman ? `${color} · toi` : `${color} · ${LEVELS[settings.level].label}`,
       side,
       pieces: pieces(side),
@@ -679,13 +705,41 @@ export function App() {
         onExercise={(m) => startSession([exerciseFromMove(analysisState.saved, m)], `Coup ${m.moveNumber} de ta partie`)}
       />
     );
+  } else if (screen === 'home') {
+    page = (
+      <HomeView
+        name={playerName}
+        level={level}
+        advice={advice}
+        plan={plan}
+        streak={streak}
+        lessonsDone={profile?.lessonsDone.length ?? 0}
+        ongoing={metaRef.current !== null && !over && view.history.length > 0}
+        lastGame={lastFinished}
+        onContinue={() => navigate('play')}
+        onPlayAdvised={() => startGame({ mode: 'ai', level: advice.level, color: lastChoice.mode === 'ai' ? lastChoice.color : 'white' })}
+        onChooseGame={openNewGame}
+        onDailyExercise={() => daily && startSession(daily.exercises, `Exercice du jour · ${daily.category.title}`)}
+        onRules={() => navigate('rules')}
+        onLastGame={() => lastFinished && showAnalysis(lastFinished)}
+      />
+    );
+  } else if (screen === 'rules') {
+    page = (
+      <RulesView
+        lessonsDone={profile?.lessonsDone ?? []}
+        onLessonDone={lessonDone}
+        onPlay={() => startGame({ mode: 'ai', level: advice.level, color: 'white' })}
+        onClose={() => navigate('home')}
+      />
+    );
   } else if (screen === 'progress') {
     page = (
       <ProgressView
         games={games}
         progress={cloud.state.progress}
         signedIn={cloud.state.email !== null}
-        playerName={PLAYER_NAME}
+        playerName={playerName}
         pendingAnalyses={pending.length}
         onOpenCategory={(id) => {
           setAcademyFocus(id);
@@ -743,7 +797,7 @@ export function App() {
                 <Icon name="plus" size={16} color="#E8C676" />
                 Partie
               </button>
-              <LevelRing size={44} stroke={4} label={level ? String(level.level) : '–'} fraction={level ? level.inLevel / level.span : 0} />
+              {level && <LevelRing size={44} stroke={4} label={String(level.level)} fraction={level.inLevel / level.span} />}
             </header>
             <div className="m-players">
               <Players left={left} right={right} compact />
@@ -789,11 +843,14 @@ export function App() {
         )}
       </div>
       <TabBar {...nav} />
-      {accountOpen && <AccountDialog cloud={cloud} onClose={() => setAccountOpen(false)} />}
+      {!profile && <WelcomeView onDone={finishWelcome} onAccount={() => setAccountOpen(true)} />}
+      {accountOpen && (
+        <AccountDialog cloud={cloud} playerName={profile?.name ?? null} onRename={renamePlayer} onClose={() => setAccountOpen(false)} />
+      )}
 
       {dialogOpen && (
         <NewGameDialog
-          initial={lastChoice}
+          initial={metaRef.current ? lastChoice : { ...lastChoice, level: advice.level }}
           canClose={metaRef.current !== null}
           onStart={startGame}
           onClose={() => setDialogOpen(false)}

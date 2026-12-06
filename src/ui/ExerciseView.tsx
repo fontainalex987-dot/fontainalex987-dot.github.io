@@ -167,22 +167,22 @@ export function ExerciseView({ title, queue, results, judge, onResult, onClose }
               {already ? ' (déjà réussi)' : ''}
             </h2>
             <p>
-              Dans ta partie, au coup {ex.moveNumber}, tu avais joué <b className="tone-loss">{ex.played}</b>. Le moteur l’a jugé
-              instinctif. {category.text}
+              Dans ta partie, au coup {ex.moveNumber}, tu avais joué <b className="tone-loss">{ex.played}</b>, un coup joué trop vite.
+              {' '}{category.text}
             </p>
             <p className="ex-question">
               <b className="tone-tip">Avant de jouer :</b> {KEY_QUESTION.charAt(0).toLowerCase() + KEY_QUESTION.slice(1)}
             </p>
             {message && <p className="an-meta">{message}</p>}
-            {error && <p className="tone-loss">Le moteur n’a pas pu juger ce coup : {error}</p>}
+            {error && <p className="tone-loss">L’ordinateur n’a pas pu vérifier ce coup : {error}</p>}
 
-            {phase === 'judging' && <p className="an-meta">Le moteur vérifie ton coup…</p>}
+            {phase === 'judging' && <p className="an-meta">L’ordinateur vérifie ton coup…</p>}
 
             {phase === 'success' && facts && (
               <div className="ex-result ok">
                 <p>
                   <b className="tone-win">Bravo !</b> {facts.played} est {facts.verdict === 'best' ? 'le meilleur coup' : 'un coup juste'}
-                  {facts.verdict === 'good' ? ` (le moteur préférait ${facts.best}, l’écart est minime)` : ''}. +{XP_EXERCISE} XP si
+                  {facts.verdict === 'good' ? ` (l’ordinateur préférait ${facts.best}, l’écart est minime)` : ''}. +{XP_EXERCISE} XP si
                   c’est ta première réussite.
                 </p>
                 {facts.reply.length > 0 && <p className="an-meta">Suite attendue : {facts.reply.join(', ')}.</p>}
@@ -215,7 +215,7 @@ export function ExerciseView({ title, queue, results, judge, onResult, onClose }
             {phase === 'solution' && facts && (
               <div className="ex-result">
                 <p>
-                  Solution du moteur : <b className="tone-win">{facts.best}</b>
+                  La solution : <b className="tone-win">{facts.best}</b>
                   {facts.bestLine.length > 1 ? ` (suite : ${facts.bestLine.join(', ')})` : ''}.
                 </p>
                 <div className="an-actions">

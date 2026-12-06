@@ -12,7 +12,10 @@ import type { HistoryRow } from './labels';
 
 const SOON = 'Bientôt disponible';
 
-export type ScreenId = 'play' | 'academy' | 'coach' | 'progress' | 'history' | 'profile' | 'settings';
+/** Le guide des règles est ouvert depuis l'Accueil : l'icône Accueil reste allumée. */
+const navCurrent = (nav: NavProps, id: ScreenId) => nav.current === id || (id === 'home' && nav.current === 'rules');
+
+export type ScreenId = 'home' | 'rules' | 'play' | 'academy' | 'coach' | 'progress' | 'history' | 'profile' | 'settings';
 
 /** Navigation entre les écrans. « Profil » ouvre la fenêtre Compte ; « Entraîneur IA » la dernière analyse. */
 export interface NavProps {
@@ -33,9 +36,10 @@ const SYNC_LABEL: Record<CloudStatus, string> = {
 };
 
 const NAV_TITLES: Partial<Record<ScreenId, string>> = {
+  home: 'Accueil',
   play: 'Jouer',
   academy: 'Académie : exercices tirés de tes erreurs',
-  coach: 'Entraîneur IA : analyse de ta dernière partie',
+  coach: 'Bilan de ta dernière partie avec le coach',
   progress: 'Progression',
   history: 'Historique des parties',
 };
@@ -47,8 +51,8 @@ function navState(id: string, nav: NavProps) {
     return { current: false, enabled: true, onClick, title: `Profil et synchronisation (${SYNC_LABEL[nav.syncStatus]})` };
   if (sid === 'settings') return { current: false, enabled: false, onClick: undefined, title: '' };
   if (sid === 'coach' && !nav.canCoach)
-    return { current: false, enabled: false, onClick: undefined, title: 'Entraîneur IA : disponible après ta première partie terminée' };
-  return { current: nav.current === sid, enabled: true, onClick, title: NAV_TITLES[sid] ?? '' };
+    return { current: false, enabled: false, onClick: undefined, title: 'Bilan : disponible après ta première partie terminée' };
+  return { current: navCurrent(nav, sid), enabled: true, onClick, title: NAV_TITLES[sid] ?? '' };
 }
 
 /** Rail d'icônes à gauche (PC). */
@@ -174,7 +178,7 @@ function CoachHeading({ small = false }: { small?: boolean }) {
       <span className={`coach-icon ${small ? 'small' : ''}`}>
         <Icon name="coach" size={small ? 16 : 20} color="#E8C676" />
       </span>
-      <h2>Entraîneur Claude</h2>
+      <h2>Ton coach</h2>
     </div>
   );
 }
@@ -330,7 +334,7 @@ export function LevelCard({ level, signedIn }: { level: LevelInfo | null; signed
           <>
             <span className="level-sub">Pas encore calculé</span>
             <span className="level-note">
-              {signedIn ? 'Calcul en cours sur le serveur…' : 'Connecte-toi (Profil) : ton XP est calculée sur le serveur.'}
+              {signedIn ? 'Calcul en cours…' : 'Crée ton compte (Profil) pour suivre ton niveau.'}
             </span>
           </>
         )}
