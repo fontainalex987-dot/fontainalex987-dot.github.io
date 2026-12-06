@@ -1,4 +1,4 @@
-import type { GameAnalysis } from '../analysis/analyze';
+import type { GameAnalysis, MoveFacts } from '../analysis/analyze';
 import { toFEN, type Move, type Position, type Side } from '../engine';
 import type { Level, LevelConfig } from './levels';
 import type { ThinkResponse, WorkerRequest } from './worker';
@@ -59,6 +59,11 @@ export class AiClient {
     return this.send({ type: 'analyze', id: this.nextId++, startFen, moves, sides, timeMs }, onProgress);
   }
 
+  /** Juge un coup joué dans une position (exercices). Null si annulé. */
+  judge(fen: string, move: string, timeMs = 700): Promise<MoveFacts | null> {
+    return this.send({ type: 'move', id: this.nextId++, fen, move, timeMs });
+  }
+
   /** Annule les demandes en cours (leur réponse sera ignorée). */
   cancelAll() {
     for (const p of this.pending.values()) p.resolve(null as never);
@@ -82,6 +87,7 @@ export class AiClient {
     this.pending.delete(msg.id);
     if (msg.type === 'error') p.reject(new Error(msg.message));
     else if (msg.type === 'analysis') p.resolve(msg.analysis as never);
+    else if (msg.type === 'facts') p.resolve(msg.facts as never);
     else
       p.resolve({
         move: { from: msg.path[0], to: msg.path[msg.path.length - 1], path: msg.path, captures: msg.captures },

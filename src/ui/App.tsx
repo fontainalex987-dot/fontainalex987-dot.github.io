@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactElement } from 'react';
 import bouquetSrc from '../assets/fleurs-bouquet.png';
 import flowerSrc from '../assets/fleur-seule.png';
 import { AiClient } from '../ai/client';
 import { LEVELS, type Level } from '../ai/levels';
-import { BLACK, Game, WHITE, countMaterial, type Side } from '../engine';
-import type { GameAnalysis } from '../analysis/analyze';
+import { BLACK, Game, WHITE, countMaterial, parseFEN, type Side } from '../engine';
+import type { GameAnalysis, MoveAnalysis } from '../analysis/analyze';
+import { buildExercises, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
+import { skills as computeSkills, dayKey } from '../progress/stats';
+import { levelInfo } from '../progress/xp';
+import { ExerciseStore } from '../storage/exercises';
+import { AcademyView } from './AcademyView';
+import { ExerciseView } from './ExerciseView';
+import { HistoryView } from './HistoryView';
+import { ProgressView } from './ProgressView';
 import type { SyncResult } from '../storage/sync';
 import { AccountDialog } from './AccountDialog';
 import { AnalysisView, type AnalysisProgress } from './AnalysisView';
@@ -24,6 +32,7 @@ import {
   TabBar,
   type GameActions,
   type PlayerInfo,
+  type ScreenId,
 } from './components';
 import { Icon } from './icons';
 import { historyRows } from './labels';
@@ -54,6 +63,16 @@ const HINTS_PER_GAME = 3;
 const PLAYER_NAME = 'Alexandre';
 
 const store = new GameStore(browserStorage() ?? new MemoryStorage());
+const exerciseStore = new ExerciseStore(browserStorage() ?? new MemoryStorage());
+
+/** Séance d'exercices en cours (Académie). */
+interface ExerciseSession {
+  queue: Exercise[];
+  title: string;
+}
+
+/** Camps analysés : le joueur contre l'ordinateur, les deux camps à deux joueurs. */
+const sidesOf = (saved: SavedGame): Side[] => (saved.mode === 'ai' ? [saved.humanSide] : [WHITE, BLACK]);
 
 /** État de l'écran d'analyse : la partie analysée et le résultat (ou l'avancement). */
 interface AnalysisState {
@@ -92,6 +111,14 @@ export function App() {
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [analysisState, setAnalysisState] = useState<AnalysisState | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [screen, setScreen] = useState<ScreenId>('play');
+  const [session, setSession] = useState<ExerciseSession | null>(null);
+  const [academyFocus, setAcademyFocus] = useState<CategoryId | null>(null);
+  /** Change quand les parties ou les exercices enregistrés changent (analyse, synchro, exercice). */
+  const [dataVersion, bumpData] = useReducer((n: number) => n + 1, 0);
+  const backgroundAiRef = useRef<AiClient | null>(null);
+  const exerciseAiRef = useRef<AiClient | null>(null);
+  const [backgroundId, setBackgroundId] = useState<string | null>(null);
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
   const [settings, setSettings] = useState<Settings>(
     boot ? { mode: boot.meta.mode, level: boot.meta.level, humanSide: boot.meta.humanSide } : { mode: 'ai', level: 'moyen', humanSide: WHITE },
@@ -152,11 +179,12 @@ export function App() {
       if (meta && result.pulled.includes(meta.id) && mine) {
         adopt(mine, 'Partie mise à jour depuis ton autre appareil.');
       }
+      bumpData();
     },
     [adopt],
   );
 
-  const cloud = useCloud(store, onPulled);
+  const cloud = useCloud(store, exerciseStore, onPulled, bumpData);
   const { requestSync } = cloud;
 
   const game = gameRef.current;
@@ -205,10 +233,14 @@ export function App() {
     aiRef.current = new AiClient();
     hintAiRef.current = new AiClient();
     analysisAiRef.current = new AiClient();
+    backgroundAiRef.current = new AiClient();
+    exerciseAiRef.current = new AiClient();
     return () => {
       aiRef.current?.dispose();
       hintAiRef.current?.dispose();
       analysisAiRef.current?.dispose();
+      backgroundAiRef.current?.dispose();
+      exerciseAiRef.current?.dispose();
     };
   }, []);
 
@@ -304,7 +336,7 @@ export function App() {
       .finally(() => setHintLoading(false));
   }, [aiTurn, game, hintLoading, hintsLeft, over]);
 
-  const startGame = useCallback((choice: NewGameChoice) => {
+  const startGame = useCallback((choice: NewGameChoice, from?: { fen: string; replayOf: string }) => {
     aiRef.current?.cancelAll();
     hintAiRef.current?.cancelAll();
     const humanSide: Side =
@@ -321,8 +353,11 @@ export function App() {
       level: choice.level,
       humanSide,
       hintsUsed: 0,
+      ...(from ? { replayOf: from.replayOf } : {}),
     };
-    gameRef.current = new Game();
+    gameRef.current = from ? new Game(parseFEN(from.fen)) : new Game();
+    setScreen('play');
+    setAnalysisOpen(false);
     setLastChoice(choice);
     setSettings({ mode: choice.mode, level: choice.level, humanSide });
     setSelection(null);
@@ -353,15 +388,9 @@ export function App() {
     [analysisState, requestSync],
   );
 
-  /** Ouvre l'analyse de la partie terminée (calculée une seule fois, puis gardée avec la partie). */
-  const openAnalysis = useCallback(() => {
-    const meta = metaRef.current;
-    if (!meta) return;
-    let saved = store.get(meta.id);
-    if (!saved || movesKey(saved) !== movesKey(snapshot(game, meta))) {
-      saved = snapshot(game, { ...meta, hintsUsed: HINTS_PER_GAME - hintsLeft });
-      store.save(saved);
-    }
+  /** Ouvre l'analyse d'une partie enregistrée (calculée une seule fois, puis gardée avec la partie). */
+  const showAnalysis = useCallback((saved: SavedGame) => {
+    setDialogOpen(false);
     setAnalysisOpen(true);
     window.scrollTo(0, 0);
     if (saved.analysis) {
@@ -374,7 +403,7 @@ export function App() {
     }
     const target = saved;
     const key = movesKey(target);
-    const sides: Side[] = target.mode === 'ai' ? [target.humanSide] : [WHITE, BLACK];
+    const sides = sidesOf(target);
     setAnalysisState({ saved: target, analysis: null, progress: null });
     const sameTarget = (st: AnalysisState | null) => st !== null && st.saved.id === target.id && movesKey(st.saved) === key;
     analysisAiRef.current?.cancelAll();
@@ -388,17 +417,147 @@ export function App() {
         if (current && movesKey(current) === key) {
           store.attachAnalysis(target.id, analysis);
           requestSync();
+          bumpData();
         }
-        setAnalysisState((st) => (sameTarget(st) ? { ...st!, analysis, progress: null } : st));
+        const updated = store.get(target.id);
+        setAnalysisState((st) =>
+          sameTarget(st) ? { ...st!, saved: updated && movesKey(updated) === key ? updated : st!.saved, analysis, progress: null } : st,
+        );
       })
       .catch((err: unknown) =>
         setAnalysisState((st) => (sameTarget(st) ? { ...st!, error: String(err) } : st)),
       );
-  }, [analysisState, game, hintsLeft, requestSync]);
+  }, [analysisState, requestSync]);
+
+  /** Analyse de la partie en cours (terminée). */
+  const openAnalysis = useCallback(() => {
+    const meta = metaRef.current;
+    if (!meta) return;
+    let saved = store.get(meta.id);
+    if (!saved || movesKey(saved) !== movesKey(snapshot(game, meta))) {
+      saved = snapshot(game, { ...meta, hintsUsed: HINTS_PER_GAME - hintsLeft });
+      store.save(saved);
+    }
+    showAnalysis(saved);
+  }, [game, hintsLeft, showAnalysis]);
+
+  const analyzeById = useCallback(
+    (id: string) => {
+      const saved = store.get(id);
+      if (saved) showAnalysis(saved);
+    },
+    [showAnalysis],
+  );
+
+  // ---------- Données de progression ----------
+  const games = useMemo(() => store.list(), [dataVersion, version, analysisState]);
+  const results = useMemo(() => exerciseStore.all(), [dataVersion]);
+  const exercises = useMemo(() => buildExercises(games), [games]);
+  const skillValues = useMemo(() => computeSkills(games), [games]);
+  const level = cloud.state.progress ? levelInfo(cloud.state.progress.xp) : null;
+  const exerciseDays = useMemo(
+    () => [...results.values()].filter((r) => r.solvedAt).map((r) => dayKey(r.solvedAt!)),
+    [results],
+  );
+  const lastFinished = useMemo(
+    () => games.filter((g) => g.status === 'finished' && g.moves.length > 0).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0],
+    [games],
+  );
+  /** Parties terminées pas encore analysées (analysées une à une en arrière-plan). */
+  const pending = useMemo(
+    () => games.filter((g) => g.status === 'finished' && g.moves.length > 0 && !g.analysis),
+    [games],
+  );
+
+  // Analyse en arrière-plan : nourrit compétences, erreurs fréquentes et exercices.
+  // Pas pendant une partie en cours (le téléphone garde toute sa puissance pour l'ordinateur adverse).
+  const playingNow = screen === 'play' && !analysisOpen && game.status().kind === 'ongoing' && game.history.length > 0;
+  useEffect(() => {
+    if (backgroundId || playingNow || !backgroundAiRef.current) return;
+    const target = pending.find((g) => !(analysisState && analysisState.saved.id === g.id && !analysisState.analysis));
+    if (!target) return;
+    const key = movesKey(target);
+    setBackgroundId(target.id);
+    backgroundAiRef.current
+      .analyze(target.startFen, target.moves, sidesOf(target))
+      .then((analysis) => {
+        if (!analysis) return;
+        const current = store.get(target.id);
+        if (current && movesKey(current) === key && !current.analysis) {
+          store.attachAnalysis(target.id, analysis);
+          requestSync();
+        }
+      })
+      .catch((err: unknown) => console.warn('Analyse en arrière-plan impossible', err))
+      .finally(() => {
+        setBackgroundId(null);
+        bumpData();
+      });
+  }, [analysisState, backgroundId, pending, playingNow, requestSync]);
+
+  useEffect(() => {
+    if (playingNow && backgroundId) backgroundAiRef.current?.cancelAll();
+  }, [playingNow, backgroundId]);
+
+  const navigate = useCallback(
+    (id: ScreenId) => {
+      if (id === 'profile') {
+        setAccountOpen(true);
+        return;
+      }
+      if (id === 'coach') {
+        if (game.status().kind !== 'ongoing' && game.history.length > 0 && metaRef.current) openAnalysis();
+        else if (lastFinished) showAnalysis(lastFinished);
+        return;
+      }
+      setAnalysisOpen(false);
+      setSession(null);
+      if (id !== 'academy') setAcademyFocus(null);
+      // La fenêtre Nouvelle partie n'a de sens que sur l'écran de jeu ; sans partie, on la rouvre en y revenant.
+      setDialogOpen(id === 'play' && metaRef.current === null);
+      setScreen(id);
+      window.scrollTo(0, 0);
+    },
+    [game, lastFinished, openAnalysis, showAnalysis],
+  );
+
+  const startSession = useCallback((queue: Exercise[], title: string) => {
+    if (!queue.length) return;
+    setAnalysisOpen(false);
+    setSession({ queue, title });
+    setScreen('academy');
+    window.scrollTo(0, 0);
+  }, []);
+
+  const recordExercise = useCallback(
+    (id: string, success: boolean) => {
+      exerciseStore.record(id, success);
+      bumpData();
+      requestSync();
+    },
+    [requestSync],
+  );
+
+  const judge = useCallback(
+    (fen: string, move: string) => exerciseAiRef.current?.judge(fen, move) ?? Promise.resolve(null),
+    [],
+  );
+
+  /** « Rejouer cette position » : nouvelle partie contre l'ordinateur depuis la position d'avant l'erreur. */
+  const replayPosition = useCallback(
+    (saved: SavedGame, m: MoveAnalysis) => {
+      startGame(
+        { mode: 'ai', level: saved.mode === 'ai' ? saved.level : lastChoice.level, color: m.side === WHITE ? 'white' : 'black' },
+        { fen: m.fenBefore, replayOf: saved.id },
+      );
+      setMessage('Position rejouée : trouve mieux que la dernière fois. Cette partie ne compte pas dans tes statistiques.');
+    },
+    [lastChoice.level, startGame],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialogOpen || analysisOpen || accountOpen) return;
+      if (dialogOpen || analysisOpen || accountOpen || screen !== 'play') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
@@ -409,7 +568,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [accountOpen, analysisOpen, dialogOpen, undo]);
+  }, [accountOpen, analysisOpen, dialogOpen, screen, undo]);
 
   useEffect(() => {
     historyEndRef.current?.scrollIntoView({ block: 'nearest' });
@@ -493,25 +652,80 @@ export function App() {
       </div>
     ) : null;
 
+  const nav = {
+    current: analysisOpen ? ('coach' as ScreenId) : screen,
+    onNavigate: navigate,
+    canCoach: Boolean(lastFinished) || (over && view.history.length > 0),
+    syncStatus: cloud.state.status,
+  };
+
+  let page: ReactElement | null = null;
+  if (analysisOpen && analysisState) {
+    page = (
+      <AnalysisView
+        key={analysisState.saved.id}
+        saved={analysisState.saved}
+        analysis={analysisState.analysis}
+        progress={analysisState.progress}
+        error={analysisState.error}
+        flipped={analysisState.saved.mode === 'ai' && analysisState.saved.humanSide === BLACK}
+        onClose={() => {
+          setAnalysisOpen(false);
+          if (screen === 'play' && metaRef.current === null) setDialogOpen(true);
+        }}
+        onNewGame={openNewGame}
+        onSaveNote={saveClaudeNote}
+        onReplay={(m) => replayPosition(analysisState.saved, m)}
+        onExercise={(m) => startSession([exerciseFromMove(analysisState.saved, m)], `Coup ${m.moveNumber} de ta partie`)}
+      />
+    );
+  } else if (screen === 'progress') {
+    page = (
+      <ProgressView
+        games={games}
+        progress={cloud.state.progress}
+        signedIn={cloud.state.email !== null}
+        playerName={PLAYER_NAME}
+        pendingAnalyses={pending.length}
+        onOpenCategory={(id) => {
+          setAcademyFocus(id);
+          navigate('academy');
+        }}
+        onOpenHistory={() => navigate('history')}
+      />
+    );
+  } else if (screen === 'history') {
+    page = <HistoryView games={games} exerciseDays={exerciseDays} onAnalyze={analyzeById} />;
+  } else if (screen === 'academy') {
+    page = session ? (
+      <ExerciseView
+        key={session.title + session.queue[0]?.id}
+        title={session.title}
+        queue={session.queue}
+        results={results}
+        judge={judge}
+        onResult={recordExercise}
+        onClose={() => setSession(null)}
+      />
+    ) : (
+      <AcademyView
+        exercises={exercises}
+        results={results}
+        pendingAnalyses={pending.length}
+        focus={academyFocus}
+        onStart={startSession}
+        onPlay={() => navigate('play')}
+      />
+    );
+  }
+
   return (
     <div className="screen">
-      <Rail onProfile={() => setAccountOpen(true)} syncStatus={cloud.state.status} />
+      <Rail {...nav} />
       <div className="main">
         <img className="bouquet left" src={bouquetSrc} alt="" />
         <img className="bouquet right" src={bouquetSrc} alt="" />
-        {analysisOpen && analysisState ? (
-          <AnalysisView
-            key={analysisState.saved.id}
-            saved={analysisState.saved}
-            analysis={analysisState.analysis}
-            progress={analysisState.progress}
-            error={analysisState.error}
-            flipped={analysisState.saved.mode === 'ai' && analysisState.saved.humanSide === BLACK}
-            onClose={() => setAnalysisOpen(false)}
-            onNewGame={openNewGame}
-            onSaveNote={saveClaudeNote}
-          />
-        ) : (
+        {page ?? (
           <>
             <header className="topbar">
               <Brand />
@@ -529,7 +743,7 @@ export function App() {
                 <Icon name="plus" size={16} color="#E8C676" />
                 Partie
               </button>
-              <LevelRing size={44} stroke={4} />
+              <LevelRing size={44} stroke={4} label={level ? String(level.level) : '–'} fraction={level ? level.inLevel / level.span : 0} />
             </header>
             <div className="m-players">
               <Players left={left} right={right} compact />
@@ -559,8 +773,8 @@ export function App() {
               </section>
 
               <aside className="right-col">
-                <LevelCard />
-                <SkillsCard />
+                <LevelCard level={level} signedIn={cloud.state.email !== null} />
+                <SkillsCard skills={skillValues} />
                 <HistoryCard rows={historyRows(view.history)}>
                   {aiInfo && settings.mode === 'ai' && <p className="ai-info">{aiInfo}</p>}
                   <div ref={historyEndRef} />
@@ -574,7 +788,7 @@ export function App() {
           </>
         )}
       </div>
-      <TabBar onProfile={() => setAccountOpen(true)} syncStatus={cloud.state.status} />
+      <TabBar {...nav} />
       {accountOpen && <AccountDialog cloud={cloud} onClose={() => setAccountOpen(false)} />}
 
       {dialogOpen && (

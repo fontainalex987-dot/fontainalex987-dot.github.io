@@ -27,11 +27,14 @@ export interface AnalysisViewProps {
   onNewGame: () => void;
   /** Enregistre la réponse de Claude recollée (texte vide = effacer). */
   onSaveNote: (key: string, text: string) => void;
+  /** Nouvelle partie contre l'ordinateur depuis la position d'avant ce coup. */
+  onReplay: (m: MoveAnalysis) => void;
+  /** S'entraîner tout de suite sur cette position (Académie). */
+  onExercise: (m: MoveAnalysis) => void;
 }
 
 type Moment = 'before' | 'played' | 'best';
 
-const SOON = 'Bientôt disponible';
 const NO_SQUARES = new Set<number>();
 
 function resultOf(saved: SavedGame): { label: string; tone: 'win' | 'loss' | 'draw' } {
@@ -301,10 +304,16 @@ export function AnalysisView(props: AnalysisViewProps) {
                 />
               )}
               <div className="an-actions">
-                <button type="button" className="gold-btn" disabled title={SOON}>
+                <button type="button" className="gold-btn" onClick={() => props.onReplay(selected)} title="Nouvelle partie contre l’ordinateur depuis la position d’avant ce coup">
                   Rejouer cette position
                 </button>
-                <button type="button" className="gold-btn" disabled title={SOON}>
+                <button
+                  type="button"
+                  className="gold-btn"
+                  onClick={() => props.onExercise(selected)}
+                  disabled={!isReview}
+                  title={isReview ? "Trouver le bon coup dans cette position (il est aussi dans l’Académie)" : "Seuls les coups à revoir deviennent des exercices"}
+                >
                   En faire un exercice
                 </button>
               </div>

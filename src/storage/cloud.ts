@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { ExerciseRemote, ExerciseRow } from './exercises';
 import type { Remote, RemoteIndexRow, RemoteRow, RemoteUpsert } from './sync';
 
 /**
@@ -70,6 +71,57 @@ export class SupabaseRemote implements Remote {
       if (error) throw error;
     }
   }
+}
+
+/** Table « exercise_results » du compte connecté. */
+export class SupabaseExerciseRemote implements ExerciseRemote {
+  constructor(
+    private readonly sb: SupabaseClient,
+    private readonly userId: string,
+  ) {}
+
+  async all(): Promise<ExerciseRow[]> {
+    const out: ExerciseRow[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await this.sb
+        .from('exercise_results')
+        .select('id, updated_at, solved, attempts, solved_at')
+        .order('id')
+        .range(from, from + PAGE - 1);
+      if (error) throw error;
+      out.push(...(data as ExerciseRow[]));
+      if (data.length < PAGE) return out;
+    }
+  }
+
+  async upsert(rows: ExerciseRow[]): Promise<void> {
+    for (const part of chunks(rows, CHUNK * 4)) {
+      const { error } = await this.sb
+        .from('exercise_results')
+        .upsert(
+          part.map((r) => ({ ...r, user_id: this.userId })),
+          { onConflict: 'user_id,id' },
+        );
+      if (error) throw error;
+    }
+  }
+}
+
+/** XP calculée par le serveur (fonction SQL my_progress). */
+export interface ServerProgress {
+  xp: number;
+  /** XP gagnée chacun des 7 derniers jours (le dernier = aujourd'hui). */
+  days: { day: string; xp: number }[];
+  /** Moment du calcul. */
+  at: string;
+}
+
+export async function fetchProgress(sb: SupabaseClient): Promise<ServerProgress> {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris';
+  const { data, error } = await sb.rpc('my_progress', { tz });
+  if (error) throw error;
+  const d = data as { xp: number; days: { day: string; xp: number }[] | null };
+  return { xp: Number(d.xp) || 0, days: (d.days ?? []).map((x) => ({ day: x.day, xp: Number(x.xp) || 0 })), at: new Date().toISOString() };
 }
 
 /** Messages d'erreur Supabase traduits pour l'écran de connexion. */

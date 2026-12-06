@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 // Web Worker : l'ordinateur réfléchit ici, sans bloquer l'interface.
-import { analyzeGame, type GameAnalysis } from '../analysis/analyze';
-import { parseFEN, type Side } from '../engine';
+import { analyzeGame, analyzeMove, type GameAnalysis, type MoveFacts } from '../analysis/analyze';
+import { parseFEN, parseMove, type Side } from '../engine';
 import { chooseMove, type Level, type LevelConfig } from './levels';
 
 export interface ThinkRequest {
@@ -23,7 +23,16 @@ export interface AnalyzeRequest {
   timeMs: number;
 }
 
-export type WorkerRequest = ThinkRequest | AnalyzeRequest;
+/** Jugement d'un coup (exercices). */
+export interface MoveRequest {
+  type: 'move';
+  id: number;
+  fen: string;
+  move: string;
+  timeMs: number;
+}
+
+export type WorkerRequest = ThinkRequest | AnalyzeRequest | MoveRequest;
 
 export type ThinkResponse =
   | {
@@ -39,6 +48,7 @@ export type ThinkResponse =
     }
   | { type: 'progress'; id: number; done: number; total: number }
   | { type: 'analysis'; id: number; analysis: GameAnalysis }
+  | { type: 'facts'; id: number; facts: MoveFacts }
   | { type: 'error'; id: number; message: string };
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -54,6 +64,15 @@ ctx.onmessage = (event: MessageEvent<WorkerRequest>) => {
         onProgress: (done, total) => ctx.postMessage({ type: 'progress', id: req.id, done, total } satisfies ThinkResponse),
       });
       ctx.postMessage({ type: 'analysis', id: req.id, analysis } satisfies ThinkResponse);
+      return;
+    }
+    if (req.type === 'move') {
+      const pos = parseFEN(req.fen);
+      const move = parseMove(pos, req.move);
+      if (!move) throw new Error(`Coup illégal : ${req.move}`);
+      // Profondeur 6 au moins : un exercice doit être jugé plus sûrement qu'une partie entière.
+      const facts = analyzeMove(pos, move, { timeMs: req.timeMs, minDepth: 6, maxDepth: 10 });
+      ctx.postMessage({ type: 'facts', id: req.id, facts } satisfies ThinkResponse);
       return;
     }
     if (req.type !== 'think') return;

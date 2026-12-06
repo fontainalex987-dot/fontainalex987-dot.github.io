@@ -35,6 +35,8 @@ export interface SavedGame {
    * Clé : « game » pour le bilan de la partie, ou le numéro du demi-coup (ply) pour un coup précis.
    */
   claudeNotes?: Record<string, string>;
+  /** Partie commencée depuis une position d'une autre partie (« Rejouer cette position ») : id de la partie d'origine. */
+  replayOf?: string;
 }
 
 /** Sous-ensemble de l'API localStorage (remplaçable dans les tests). */
@@ -228,6 +230,7 @@ export function newId(): string {
 
 export interface GameMeta {
   id: string;
+  replayOf?: string;
   createdAt: string;
   mode: GameMode;
   level: Level;
@@ -251,6 +254,7 @@ export function snapshot(game: Game, meta: GameMeta, now: Date = new Date()): Sa
     status: status.kind === 'ongoing' ? 'ongoing' : 'finished',
     result: toSavedResult(status),
     hintsUsed: meta.hintsUsed,
+    ...(meta.replayOf ? { replayOf: meta.replayOf } : {}),
   };
 }
 
@@ -278,6 +282,7 @@ export function metaOf(saved: SavedGame): GameMeta {
     level: saved.level,
     humanSide: saved.humanSide,
     hintsUsed: saved.hintsUsed,
+    ...(saved.replayOf ? { replayOf: saved.replayOf } : {}),
   };
 }
 

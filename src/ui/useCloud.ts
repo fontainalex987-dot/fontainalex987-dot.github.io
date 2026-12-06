@@ -1,6 +1,14 @@
 import type { User } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SupabaseRemote, frenchAuthError, supabase } from '../storage/cloud';
+import {
+  SupabaseExerciseRemote,
+  SupabaseRemote,
+  fetchProgress,
+  frenchAuthError,
+  supabase,
+  type ServerProgress,
+} from '../storage/cloud';
+import { syncExercises, type ExerciseStore } from '../storage/exercises';
 import type { GameStore } from '../storage/games';
 import { syncGames, type SyncResult } from '../storage/sync';
 
@@ -11,6 +19,28 @@ export interface CloudState {
   status: CloudStatus;
   lastSync: Date | null;
   error?: string;
+  /** XP calculée par le serveur (dernière valeur connue, gardée pour le mode hors connexion). */
+  progress: ServerProgress | null;
+}
+
+const PROGRESS_KEY = 'dames.progress.v1';
+
+function cachedProgress(): ServerProgress | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? 'null') as ServerProgress | null;
+    return raw && typeof raw.xp === 'number' && Array.isArray(raw.days) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheProgress(p: ServerProgress | null) {
+  try {
+    if (p) localStorage.setItem(PROGRESS_KEY, JSON.stringify(p));
+    else localStorage.removeItem(PROGRESS_KEY);
+  } catch {
+    /* stockage indisponible : tant pis pour le cache */
+  }
 }
 
 export interface Cloud {
@@ -28,15 +58,28 @@ const DEBOUNCE_MS = 1500;
 const PERIOD_MS = 60_000;
 
 /** Connexion au compte et synchronisation automatique des parties. */
-export function useCloud(store: GameStore, onPulled: (result: SyncResult) => void): Cloud {
+export function useCloud(
+  store: GameStore,
+  exercises: ExerciseStore,
+  onPulled: (result: SyncResult) => void,
+  /** Appelé quand des résultats d'exercices sont arrivés d'un autre appareil. */
+  onExercises?: () => void,
+): Cloud {
   const [user, setUser] = useState<User | null>(null);
-  const [state, setState] = useState<CloudState>({ email: null, status: 'signed-out', lastSync: null });
+  const [state, setState] = useState<CloudState>(() => ({
+    email: null,
+    status: 'signed-out',
+    lastSync: null,
+    progress: cachedProgress(),
+  }));
   const userRef = useRef<User | null>(null);
   const running = useRef(false);
   const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onPulledRef = useRef(onPulled);
   onPulledRef.current = onPulled;
+  const onExercisesRef = useRef(onExercises);
+  onExercisesRef.current = onExercises;
 
   const syncNow = useCallback(async () => {
     const u = userRef.current;
@@ -52,10 +95,16 @@ export function useCloud(store: GameStore, onPulled: (result: SyncResult) => voi
     running.current = true;
     setState((s) => ({ ...s, status: 'syncing', error: undefined }));
     try {
-      const result = await syncGames(store, new SupabaseRemote(supabase(), u.id));
+      const sb = supabase();
+      const result = await syncGames(store, new SupabaseRemote(sb, u.id));
+      const ex = await syncExercises(exercises, new SupabaseExerciseRemote(sb, u.id));
+      // L'XP est recalculée par le serveur après l'envoi des parties et des exercices.
+      const progress = await fetchProgress(sb);
       if (userRef.current?.id !== u.id) return; // déconnecté entre-temps
-      setState((s) => ({ ...s, status: 'synced', lastSync: new Date(), error: undefined }));
+      cacheProgress(progress);
+      setState((s) => ({ ...s, status: 'synced', lastSync: new Date(), error: undefined, progress }));
       if (result.pulled.length || result.dropped.length) onPulledRef.current(result);
+      if (ex.pulled) onExercisesRef.current?.();
     } catch (err) {
       setState((s) => ({ ...s, status: 'error', error: frenchAuthError(err) }));
     } finally {
@@ -65,7 +114,7 @@ export function useCloud(store: GameStore, onPulled: (result: SyncResult) => voi
         void syncNow();
       }
     }
-  }, [store]);
+  }, [store, exercises]);
 
   const requestSync = useCallback(() => {
     if (!userRef.current) return;
@@ -92,7 +141,9 @@ export function useCloud(store: GameStore, onPulled: (result: SyncResult) => voi
     const previous = userRef.current;
     userRef.current = user;
     if (!user) {
-      setState({ email: null, status: 'signed-out', lastSync: null });
+      // Au démarrage, la session n'est pas encore lue : on garde l'XP en cache jusqu'à une vraie déconnexion.
+      setState((s) => ({ email: null, status: 'signed-out', lastSync: null, progress: previous ? null : s.progress }));
+      if (previous) cacheProgress(null);
       return;
     }
     setState((s) => ({ ...s, email: user.email ?? null }));

@@ -7,6 +7,7 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
+import { watchHostBadge } from './pwa/hostBadge';
 import { registerServiceWorker } from './pwa/register';
 import { App } from './ui/App';
 import './ui/styles.css';
@@ -18,3 +19,4 @@ createRoot(document.getElementById('root')!).render(
 );
 
 registerServiceWorker();
+watchHostBadge();

@@ -3,6 +3,8 @@ import flowerSrc from '../assets/fleur-seule.png';
 import pieceBlack from '../assets/piece-noir.png';
 import pieceGold from '../assets/piece-or.png';
 import { WHITE, type Side } from '../engine';
+import { SKILL_HELP, SKILL_LABELS, type SkillId, type Skills } from '../progress/stats';
+import type { LevelInfo } from '../progress/xp';
 import type { CoachView } from './coach';
 import type { CloudStatus } from './useCloud';
 import { Icon, NAV_ITEMS } from './icons';
@@ -10,9 +12,14 @@ import type { HistoryRow } from './labels';
 
 const SOON = 'Bientôt disponible';
 
-/** Navigation : « Jouer » est l'écran actuel, « Profil » ouvre le compte ; le reste viendra plus tard. */
+export type ScreenId = 'play' | 'academy' | 'coach' | 'progress' | 'history' | 'profile' | 'settings';
+
+/** Navigation entre les écrans. « Profil » ouvre la fenêtre Compte ; « Entraîneur IA » la dernière analyse. */
 export interface NavProps {
-  onProfile: () => void;
+  current: ScreenId;
+  onNavigate: (id: ScreenId) => void;
+  /** « Entraîneur IA » n'est actif que s'il y a une partie terminée à analyser. */
+  canCoach: boolean;
   /** État de la synchronisation (pastille sur l'icône Profil). */
   syncStatus: CloudStatus;
 }
@@ -25,11 +32,23 @@ const SYNC_LABEL: Record<CloudStatus, string> = {
   error: 'erreur de synchronisation',
 };
 
+const NAV_TITLES: Partial<Record<ScreenId, string>> = {
+  play: 'Jouer',
+  academy: 'Académie : exercices tirés de tes erreurs',
+  coach: 'Entraîneur IA : analyse de ta dernière partie',
+  progress: 'Progression',
+  history: 'Historique des parties',
+};
+
 function navState(id: string, nav: NavProps) {
-  if (id === 'play') return { current: true, enabled: true, onClick: undefined, title: 'Jouer' };
-  if (id === 'profile')
-    return { current: false, enabled: true, onClick: nav.onProfile, title: `Profil et synchronisation (${SYNC_LABEL[nav.syncStatus]})` };
-  return { current: false, enabled: false, onClick: undefined, title: '' };
+  const sid = id as ScreenId;
+  const onClick = () => nav.onNavigate(sid);
+  if (sid === 'profile')
+    return { current: false, enabled: true, onClick, title: `Profil et synchronisation (${SYNC_LABEL[nav.syncStatus]})` };
+  if (sid === 'settings') return { current: false, enabled: false, onClick: undefined, title: '' };
+  if (sid === 'coach' && !nav.canCoach)
+    return { current: false, enabled: false, onClick: undefined, title: 'Entraîneur IA : disponible après ta première partie terminée' };
+  return { current: nav.current === sid, enabled: true, onClick, title: NAV_TITLES[sid] ?? '' };
 }
 
 /** Rail d'icônes à gauche (PC). */
@@ -253,50 +272,96 @@ export function ActionBar({ actions }: { actions: GameActions }) {
   );
 }
 
-/** Anneau de niveau. Sans données réelles pour l'instant (progression : étape 8). */
-export function LevelRing({ size = 76, stroke = 7, label = '–' }: { size?: number; stroke?: number; label?: string }) {
+/** Anneau de niveau : l'arc doré montre l'avancement vers le niveau suivant. */
+export function LevelRing({
+  size = 76,
+  stroke = 7,
+  label = '–',
+  fraction = 0,
+}: {
+  size?: number;
+  stroke?: number;
+  label?: string;
+  fraction?: number;
+}) {
   const r = size / 2 - stroke + 1;
+  const len = 2 * Math.PI * r;
+  const f = Math.max(0, Math.min(1, fraction));
   return (
     <div className="level-ring" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#14040A" strokeWidth={stroke} />
+        {f > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke="#E8C676"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={`${(f * len).toFixed(1)} ${len.toFixed(1)}`}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        )}
       </svg>
       <span style={{ fontSize: size * 0.34 }}>{label}</span>
     </div>
   );
 }
 
-export function LevelCard() {
+/** XP formatée à la française : « 3 250 ». */
+export const xpText = (n: number) => n.toLocaleString('fr-FR');
+
+export function LevelCard({ level, signedIn }: { level: LevelInfo | null; signedIn: boolean }) {
   return (
     <section className="glass level-card">
-      <LevelRing />
+      <LevelRing label={level ? String(level.level) : '–'} fraction={level ? level.inLevel / level.span : 0} />
       <div className="level-text">
-        <span className="level-title">Niveau</span>
-        <span className="level-sub">Pas encore calculé</span>
-        <span className="level-note">Ton niveau et ton XP viendront de tes parties sauvegardées.</span>
+        <span className="level-title">Niveau {level ? level.level : ''}</span>
+        {level ? (
+          <>
+            <span className="level-sub">
+              {xpText(level.inLevel)} / {xpText(level.span)} XP
+            </span>
+            <span className="level-note">Plus que {xpText(level.toNext)} XP avant le niveau {level.level + 1}.</span>
+          </>
+        ) : (
+          <>
+            <span className="level-sub">Pas encore calculé</span>
+            <span className="level-note">
+              {signedIn ? 'Calcul en cours sur le serveur…' : 'Connecte-toi (Profil) : ton XP est calculée sur le serveur.'}
+            </span>
+          </>
+        )}
       </div>
     </section>
   );
 }
 
-const SKILLS = ['Vision du plateau', 'Anticipation', 'Stratégie', 'Prise de décision'];
+const SKILL_ORDER: SkillId[] = ['vision', 'anticipation', 'strategy', 'decision'];
 
-export function SkillsCard() {
+export function SkillsCard({ skills }: { skills: Skills }) {
+  const v = skills.values;
   return (
     <section className="glass skills-card">
       <h2>Compétences</h2>
-      {SKILLS.map((s) => (
-        <div key={s} className="skill">
+      {SKILL_ORDER.map((id) => (
+        <div key={id} className="skill" title={`% de ${SKILL_HELP[id]}`}>
           <div className="skill-row">
-            <span>{s}</span>
-            <span className="skill-val">–</span>
+            <span>{SKILL_LABELS[id]}</span>
+            <span className="skill-val">{v ? v[id] : '–'}</span>
           </div>
           <div className="skill-bar">
-            <div style={{ width: '0%' }} />
+            <div style={{ width: `${v ? v[id] : 0}%` }} />
           </div>
         </div>
       ))}
-      <p className="skills-note">Calculées à partir de l’analyse de tes parties.</p>
+      <p className="skills-note">
+        {v
+          ? `Sur tes ${skills.moves} derniers coups analysés.`
+          : `Calculées à partir de l’analyse de tes parties (${skills.moves} coup${skills.moves > 1 ? 's' : ''} analysé${skills.moves > 1 ? 's' : ''} sur 10 nécessaires).`}
+      </p>
     </section>
   );
 }
