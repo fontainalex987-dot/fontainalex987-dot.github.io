@@ -13,6 +13,7 @@ export const ICONS = {
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3',
   plus: 'M12 5v14M5 12h14',
+  back: 'M15 6l-6 6 6 6',
   close: 'M6 6l12 12M18 6L6 18',
   hourglass: 'M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9',
   alert: 'M12 3l9 16H3L12 3zM12 10v4M12 17v.5',

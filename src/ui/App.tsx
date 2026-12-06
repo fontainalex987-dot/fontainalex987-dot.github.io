@@ -4,6 +4,8 @@ import flowerSrc from '../assets/fleur-seule.png';
 import { AiClient } from '../ai/client';
 import { LEVELS, type Level } from '../ai/levels';
 import { BLACK, Game, WHITE, countMaterial, type Side } from '../engine';
+import type { GameAnalysis } from '../analysis/analyze';
+import { AnalysisView, type AnalysisProgress } from './AnalysisView';
 import { Board } from './Board';
 import { coachView } from './coach';
 import {
@@ -33,6 +35,7 @@ import {
   restore,
   snapshot,
   type GameMeta,
+  type SavedGame,
 } from '../storage/games';
 import { clickSquare, movableSquares, pendingCaptures, targetSquares, type Selection } from './selection';
 
@@ -48,6 +51,16 @@ const HINTS_PER_GAME = 3;
 const PLAYER_NAME = 'Alexandre';
 
 const store = new GameStore(browserStorage() ?? new MemoryStorage());
+
+/** État de l'écran d'analyse : la partie analysée et le résultat (ou l'avancement). */
+interface AnalysisState {
+  saved: SavedGame;
+  analysis: GameAnalysis | null;
+  progress: AnalysisProgress | null;
+  error?: string;
+}
+
+const movesKey = (saved: SavedGame) => saved.moves.join(' ');
 
 /** Au démarrage : reprend la dernière partie en cours, s'il y en a une. */
 function loadCurrentGame(): { game: Game; meta: GameMeta } | null {
@@ -72,6 +85,9 @@ export function App() {
   const metaRef = useRef<GameMeta | null>(boot?.meta ?? null);
   const aiRef = useRef<AiClient | null>(null);
   const hintAiRef = useRef<AiClient | null>(null);
+  const analysisAiRef = useRef<AiClient | null>(null);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [analysisState, setAnalysisState] = useState<AnalysisState | null>(null);
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
   const [settings, setSettings] = useState<Settings>(
     boot ? { mode: boot.meta.mode, level: boot.meta.level, humanSide: boot.meta.humanSide } : { mode: 'ai', level: 'moyen', humanSide: WHITE },
@@ -134,9 +150,11 @@ export function App() {
   useEffect(() => {
     aiRef.current = new AiClient();
     hintAiRef.current = new AiClient();
+    analysisAiRef.current = new AiClient();
     return () => {
       aiRef.current?.dispose();
       hintAiRef.current?.dispose();
+      analysisAiRef.current?.dispose();
     };
   }, []);
 
@@ -261,11 +279,54 @@ export function App() {
     refresh();
   }, []);
 
-  const openNewGame = useCallback(() => setDialogOpen(true), []);
+  const openNewGame = useCallback(() => {
+    setAnalysisOpen(false);
+    setDialogOpen(true);
+  }, []);
+
+  /** Ouvre l'analyse de la partie terminée (calculée une seule fois, puis gardée avec la partie). */
+  const openAnalysis = useCallback(() => {
+    const meta = metaRef.current;
+    if (!meta) return;
+    let saved = store.get(meta.id);
+    if (!saved || movesKey(saved) !== movesKey(snapshot(game, meta))) {
+      saved = snapshot(game, { ...meta, hintsUsed: HINTS_PER_GAME - hintsLeft });
+      store.save(saved);
+    }
+    setAnalysisOpen(true);
+    window.scrollTo(0, 0);
+    if (saved.analysis) {
+      setAnalysisState({ saved, analysis: saved.analysis, progress: null });
+      return;
+    }
+    // Analyse déjà en cours pour cette même partie : on la laisse continuer.
+    if (analysisState && analysisState.saved.id === saved.id && movesKey(analysisState.saved) === movesKey(saved)) {
+      if (!analysisState.error) return;
+    }
+    const target = saved;
+    const key = movesKey(target);
+    const sides: Side[] = target.mode === 'ai' ? [target.humanSide] : [WHITE, BLACK];
+    setAnalysisState({ saved: target, analysis: null, progress: null });
+    const sameTarget = (st: AnalysisState | null) => st !== null && st.saved.id === target.id && movesKey(st.saved) === key;
+    analysisAiRef.current?.cancelAll();
+    analysisAiRef.current
+      ?.analyze(target.startFen, target.moves, sides, (done, total) =>
+        setAnalysisState((st) => (sameTarget(st) ? { ...st!, progress: { done, total } } : st)),
+      )
+      .then((analysis) => {
+        if (!analysis) return;
+        const current = store.get(target.id);
+        if (current && movesKey(current) === key) store.attachAnalysis(target.id, analysis);
+        setAnalysisState((st) => (sameTarget(st) ? { ...st!, analysis, progress: null } : st));
+      })
+      .catch((err: unknown) =>
+        setAnalysisState((st) => (sameTarget(st) ? { ...st!, error: String(err) } : st)),
+      );
+  }, [analysisState, game, hintsLeft]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialogOpen) return;
+      if (dialogOpen || analysisOpen) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
@@ -276,7 +337,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialogOpen, undo]);
+  }, [analysisOpen, dialogOpen, undo]);
 
   useEffect(() => {
     historyEndRef.current?.scrollIntoView({ block: 'nearest' });
@@ -332,6 +393,7 @@ export function App() {
     onUndo: undo,
     onResign: resign,
     onHint: hint,
+    onAnalyze: over && view.history.length > 0 && metaRef.current ? openAnalysis : undefined,
   };
 
   const overlay =
@@ -343,7 +405,12 @@ export function App() {
           </h2>
           <p>{coach.text}</p>
           <div className="end-actions">
-            <button type="button" className="start-btn" onClick={openNewGame}>
+            {actions.onAnalyze && (
+              <button type="button" className="start-btn" onClick={actions.onAnalyze}>
+                Voir l’analyse
+              </button>
+            )}
+            <button type="button" className={actions.onAnalyze ? 'gold-btn' : 'start-btn'} onClick={openNewGame}>
               Nouvelle partie
             </button>
             <button type="button" className="gold-btn" onClick={() => setOverlayDismissed(true)}>
@@ -360,65 +427,79 @@ export function App() {
       <div className="main">
         <img className="bouquet left" src={bouquetSrc} alt="" />
         <img className="bouquet right" src={bouquetSrc} alt="" />
+        {analysisOpen && analysisState ? (
+          <AnalysisView
+            key={analysisState.saved.id}
+            saved={analysisState.saved}
+            analysis={analysisState.analysis}
+            progress={analysisState.progress}
+            error={analysisState.error}
+            flipped={analysisState.saved.mode === 'ai' && analysisState.saved.humanSide === BLACK}
+            onClose={() => setAnalysisOpen(false)}
+            onNewGame={openNewGame}
+          />
+        ) : (
+          <>
+            <header className="topbar">
+              <Brand />
+              <Players left={left} right={right} />
+              <button type="button" className="chip-btn" onClick={openNewGame}>
+                <Icon name="plus" size={18} color="#E8C676" />
+                Nouvelle partie
+              </button>
+            </header>
 
-        <header className="topbar">
-          <Brand />
-          <Players left={left} right={right} />
-          <button type="button" className="chip-btn" onClick={openNewGame}>
-            <Icon name="plus" size={18} color="#E8C676" />
-            Nouvelle partie
-          </button>
-        </header>
+            <header className="m-header">
+              <img src={flowerSrc} alt="" />
+              <Brand compact />
+              <button type="button" className="chip-btn small" onClick={openNewGame} aria-label="Nouvelle partie">
+                <Icon name="plus" size={16} color="#E8C676" />
+                Partie
+              </button>
+              <LevelRing size={44} stroke={4} />
+            </header>
+            <div className="m-players">
+              <Players left={left} right={right} compact />
+            </div>
 
-        <header className="m-header">
-          <img src={flowerSrc} alt="" />
-          <Brand compact />
-          <button type="button" className="chip-btn small" onClick={openNewGame} aria-label="Nouvelle partie">
-            <Icon name="plus" size={16} color="#E8C676" />
-            Partie
-          </button>
-          <LevelRing size={44} stroke={4} />
-        </header>
-        <div className="m-players">
-          <Players left={left} right={right} compact />
-        </div>
+            <div className="play">
+              <aside className="coach-col">
+                <CoachPanel view={coach} onAnalyze={actions.onAnalyze} />
+              </aside>
 
-        <div className="play">
-          <aside className="coach-col">
-            <CoachPanel view={coach} />
-          </aside>
+              <section className="board-col">
+                <Board
+                  position={view.position}
+                  selectedPath={selection?.path ?? []}
+                  targets={targetSquares(view.legal, selection)}
+                  pendingCaptures={pendingCaptures(view.legal, selection)}
+                  mustCaptureFrom={view.mustCapture && !aiTurn ? movableSquares(view.legal) : new Set()}
+                  hintSquare={hintSquare}
+                  lastMove={lastPlayed?.move ?? null}
+                  flipped={flipped}
+                  showNumbers
+                  disabled={over || aiTurn}
+                  onSquareClick={onSquareClick}
+                  overlay={overlay}
+                />
+                <ActionBar actions={actions} />
+              </section>
 
-          <section className="board-col">
-            <Board
-              position={view.position}
-              selectedPath={selection?.path ?? []}
-              targets={targetSquares(view.legal, selection)}
-              pendingCaptures={pendingCaptures(view.legal, selection)}
-              mustCaptureFrom={view.mustCapture && !aiTurn ? movableSquares(view.legal) : new Set()}
-              hintSquare={hintSquare}
-              lastMove={lastPlayed?.move ?? null}
-              flipped={flipped}
-              showNumbers
-              disabled={over || aiTurn}
-              onSquareClick={onSquareClick}
-              overlay={overlay}
-            />
-            <ActionBar actions={actions} />
-          </section>
+              <aside className="right-col">
+                <LevelCard />
+                <SkillsCard />
+                <HistoryCard rows={historyRows(view.history)}>
+                  {aiInfo && settings.mode === 'ai' && <p className="ai-info">{aiInfo}</p>}
+                  <div ref={historyEndRef} />
+                </HistoryCard>
+              </aside>
+            </div>
 
-          <aside className="right-col">
-            <LevelCard />
-            <SkillsCard />
-            <HistoryCard rows={historyRows(view.history)}>
-              {aiInfo && settings.mode === 'ai' && <p className="ai-info">{aiInfo}</p>}
-              <div ref={historyEndRef} />
-            </HistoryCard>
-          </aside>
-        </div>
-
-        <div className="m-coach">
-          <CoachCard view={coach} actions={actions} />
-        </div>
+            <div className="m-coach">
+              <CoachCard view={coach} actions={actions} />
+            </div>
+          </>
+        )}
       </div>
       <TabBar />
 

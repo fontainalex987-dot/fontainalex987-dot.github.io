@@ -132,7 +132,7 @@ function CoachHeading({ small = false }: { small?: boolean }) {
 }
 
 /** Panneau coach à gauche du plateau (PC). */
-export function CoachPanel({ view }: { view: CoachView }) {
+export function CoachPanel({ view, onAnalyze }: { view: CoachView; onAnalyze?: () => void }) {
   return (
     <section className="glass coach-panel">
       <CoachHeading />
@@ -144,7 +144,13 @@ export function CoachPanel({ view }: { view: CoachView }) {
         </span>
         <p>{view.tip}</p>
       </div>
-      <button type="button" className="gold-btn" disabled title={SOON}>
+      <button
+        type="button"
+        className="gold-btn"
+        onClick={onAnalyze}
+        disabled={!onAnalyze}
+        title={onAnalyze ? undefined : 'Disponible à la fin de la partie'}
+      >
         <Icon name="progress" size={18} strokeWidth={2} />
         Analyse complète
       </button>
@@ -160,6 +166,8 @@ export interface GameActions {
   onUndo: () => void;
   onResign: () => void;
   onHint: () => void;
+  /** Analyse après partie (seulement quand la partie est terminée). */
+  onAnalyze?: () => void;
 }
 
 /** Carte du coach sous le plateau (mobile) : message + Indice / Annuler / Abandon. */
@@ -180,10 +188,17 @@ export function CoachCard({ view, actions }: { view: CoachView; actions: GameAct
           <Icon name="undo" size={18} strokeWidth={1.9} />
           Annuler
         </button>
-        <button type="button" className="gold-btn" onClick={actions.onResign} disabled={!actions.canResign}>
-          <Icon name="flag" size={18} strokeWidth={1.9} />
-          Abandon
-        </button>
+        {actions.onAnalyze ? (
+          <button type="button" className="gold-btn" onClick={actions.onAnalyze}>
+            <Icon name="progress" size={18} strokeWidth={1.9} />
+            Analyse
+          </button>
+        ) : (
+          <button type="button" className="gold-btn" onClick={actions.onResign} disabled={!actions.canResign}>
+            <Icon name="flag" size={18} strokeWidth={1.9} />
+            Abandon
+          </button>
+        )}
       </div>
     </section>
   );

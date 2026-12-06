@@ -152,6 +152,13 @@ export class Searcher {
     return out.sort((a, b) => b.score - a.score);
   }
 
+  /** Score d’N coup précis (du point de vue du camp qui le joue), à la profondeur donnée. */
+  scoreMove(pos: Position, move: Move, depth: number): number {
+    this.deadline = Infinity;
+    this.stopped = false;
+    return this.quickScore(pos, move, depth);
+  }
+
   private quickScore(pos: Position, move: Move, depth: number): number {
     return -this.negamax(applyMove(pos, move), depth - 1, -INF, INF, 1);
   }
@@ -251,7 +258,8 @@ export class Searcher {
     for (let i = 0; i < moves.length; i++) moves[i] = scored[i].m;
   }
 
-  private principalVariation(pos: Position, maxLen: number): Move[] {
+  /** Variante principale enregistrée dans la table de transposition à partir de cette position. */
+  principalVariation(pos: Position, maxLen: number): Move[] {
     const pv: Move[] = [];
     let current = pos;
     const seen = new Set<number>();

@@ -22,6 +22,8 @@ export interface BoardProps {
   onSquareClick: (sq: number) => void;
   /** Contenu affiché par-dessus le plateau (fin de partie). */
   overlay?: ReactNode;
+  /** Classes supplémentaires par case (écran d'analyse : coup joué, meilleur coup). */
+  marks?: ReadonlyMap<number, string>;
 }
 
 export function Board(props: BoardProps) {
@@ -49,6 +51,8 @@ export function Board(props: BoardProps) {
       if (lastSquares.has(sq)) classes.push('last');
       if (props.hintSquare === sq) classes.push('hint');
       if (!props.disabled && mustCaptureFrom.has(sq) && selectedPath.length === 0) classes.push('must');
+      const mark = props.marks?.get(sq);
+      if (mark) classes.push(mark);
 
       let label = `Case ${sq}`;
       if (piece !== 0) label += `, ${piece > 0 ? 'blanc' : 'noir'}${isKing(piece) ? ' (dame)' : ''}`;

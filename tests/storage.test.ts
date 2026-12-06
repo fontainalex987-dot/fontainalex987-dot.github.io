@@ -70,6 +70,27 @@ describe('sauvegarde des parties', () => {
     expect(store.current()).toBeUndefined();
   });
 
+  it('garde l’analyse tant que les coups ne changent pas', () => {
+    const store = new GameStore(new MemoryStorage());
+    const game = new Game();
+    game.play('32-28');
+    const m = meta();
+    store.save(snapshot(game, m));
+    const analysis = {
+      version: 1 as const,
+      sides: [WHITE],
+      moves: [],
+      summary: { analyzed: 0, forced: 0, good: 0, inaccuracies: 0, instinctive: 0, accuracy: 0 },
+    };
+    store.attachAnalysis(m.id, analysis);
+    store.save(snapshot(game, { ...m, hintsUsed: 1 })); // nouvel enregistrement, mêmes coups
+    expect(store.get(m.id)?.analysis).toEqual(analysis);
+    game.undo();
+    game.play('33-28');
+    store.save(snapshot(game, m)); // coups différents : l'analyse n'est plus valable
+    expect(store.get(m.id)?.analysis).toBeUndefined();
+  });
+
   it('résiste à un contenu abîmé', () => {
     const storage = new MemoryStorage();
     storage.setItem(GAMES_KEY, '{pas du json');

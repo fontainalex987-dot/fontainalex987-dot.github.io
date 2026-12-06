@@ -1,0 +1,301 @@
+import { useMemo, useState } from 'react';
+import guirlandeSrc from '../assets/guirlande.png';
+import { LEVELS } from '../ai/levels';
+import { toReview, wellPlayed, type GameAnalysis, type MoveAnalysis } from '../analysis/analyze';
+import { KEY_QUESTION, explainMove, goodLabel, goodValue, lossText } from '../analysis/explain';
+import { applyMove, parseFEN, parseMove, type Position } from '../engine';
+import type { SavedGame } from '../storage/games';
+import { restore } from '../storage/games';
+import { Board } from './Board';
+import { Icon } from './icons';
+import { sideName } from './labels';
+
+export interface AnalysisProgress {
+  done: number;
+  total: number;
+}
+
+export interface AnalysisViewProps {
+  saved: SavedGame;
+  analysis: GameAnalysis | null;
+  progress: AnalysisProgress | null;
+  error?: string;
+  flipped: boolean;
+  onClose: () => void;
+  onNewGame: () => void;
+}
+
+type Moment = 'before' | 'played' | 'best';
+
+const SOON = 'Bientôt disponible';
+const NO_SQUARES = new Set<number>();
+
+function resultOf(saved: SavedGame): { label: string; tone: 'win' | 'loss' | 'draw' } {
+  const r = saved.result;
+  if (!r) return { label: 'EN COURS', tone: 'draw' };
+  if (r.kind === 'draw') return { label: 'PARTIE NULLE', tone: 'draw' };
+  if (saved.mode === 'pvp') return { label: `VICTOIRE DES ${sideName(r.winner).toUpperCase()}`, tone: 'win' };
+  return r.winner === saved.humanSide ? { label: 'VICTOIRE', tone: 'win' } : { label: 'DÉFAITE', tone: 'loss' };
+}
+
+function metaLine(saved: SavedGame): string {
+  const moves = Math.ceil(saved.moves.length / 2);
+  const parts = [`${moves} coup${moves > 1 ? 's' : ''}`];
+  parts.push(saved.mode === 'ai' ? LEVELS[saved.level].label : 'Deux joueurs');
+  const date = new Date(saved.createdAt);
+  if (!Number.isNaN(date.getTime())) {
+    parts.push(date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }));
+  }
+  return parts.join(' · ');
+}
+
+function positionAt(m: MoveAnalysis, moment: Moment): Position {
+  const pos = parseFEN(m.fenBefore);
+  if (moment === 'before') return pos;
+  const move = parseMove(pos, moment === 'played' ? m.played : m.best);
+  return move ? applyMove(pos, move) : pos;
+}
+
+export function AnalysisView(props: AnalysisViewProps) {
+  const { saved, analysis, progress, error, flipped } = props;
+  const good = useMemo(() => (analysis ? wellPlayed(analysis) : []), [analysis]);
+  const review = useMemo(() => (analysis ? toReview(analysis) : []), [analysis]);
+  const [selectedPly, setSelectedPly] = useState<number | null>(null);
+  const [moment, setMoment] = useState<Moment>('before');
+
+  const selected =
+    analysis?.moves.find((m) => m.ply === selectedPly) ?? review[0] ?? good[0] ?? null;
+  const finalPosition = useMemo(() => {
+    try {
+      return restore(saved).position;
+    } catch {
+      return parseFEN(saved.startFen);
+    }
+  }, [saved]);
+
+  const isReview = selected?.verdict === 'instinctive' || selected?.verdict === 'inaccuracy';
+  const position = selected ? positionAt(selected, moment) : finalPosition;
+  // Coup joué : rouge s'il est à revoir, or sinon ; meilleur coup : vert.
+  const playedMark = isReview ? 'mark-played bad' : 'mark-played';
+  const marks = new Map<number, string>();
+  if (selected && moment === 'before') {
+    for (const sq of selected.bestPath) marks.set(sq, 'mark-best');
+    for (const sq of selected.playedPath) marks.set(sq, selected.played === selected.best ? 'mark-best' : playedMark);
+  } else if (selected) {
+    const path = moment === 'played' ? selected.playedPath : selected.bestPath;
+    for (const sq of path) marks.set(sq, moment === 'played' && selected.played !== selected.best ? playedMark : 'mark-best');
+  }
+
+  const select = (m: MoveAnalysis) => {
+    setSelectedPly(m.ply);
+    setMoment('before');
+    // Sur téléphone, le plateau est au-dessus des listes : on remonte pour voir la position.
+    if (window.matchMedia('(max-width: 1199px)').matches) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const result = resultOf(saved);
+  const s = analysis?.summary;
+
+  return (
+    <div className="analysis">
+      <header className="an-header">
+        <button type="button" className="chip-btn" onClick={props.onClose}>
+          <Icon name="back" size={18} color="#E8C676" />
+          Retour au plateau
+        </button>
+        <h1>ANALYSE DE LA PARTIE</h1>
+        <span className="an-sub">Où la partie a basculé</span>
+        <img className="an-garland" src={guirlandeSrc} alt="" />
+      </header>
+
+      <div className="an-body">
+        <div className="an-board">
+          <Board
+            position={position}
+            selectedPath={[]}
+            targets={NO_SQUARES}
+            pendingCaptures={NO_SQUARES}
+            mustCaptureFrom={NO_SQUARES}
+            hintSquare={null}
+            lastMove={null}
+            flipped={flipped}
+            showNumbers
+            disabled
+            onSquareClick={() => {}}
+            marks={marks}
+          />
+          {selected && (
+            <div className="an-moments" role="group" aria-label="Position affichée">
+              <button type="button" aria-pressed={moment === 'before'} onClick={() => setMoment('before')}>
+                Avant le coup
+              </button>
+              <button type="button" aria-pressed={moment === 'played'} onClick={() => setMoment('played')}>
+                Après {selected.played}
+              </button>
+              {selected.best !== selected.played && (
+                <button type="button" aria-pressed={moment === 'best'} onClick={() => setMoment('best')}>
+                  Après {selected.best}
+                </button>
+              )}
+            </div>
+          )}
+          {selected && selected.best !== selected.played && (
+            <p className="an-legend">
+              <span className={`dot played ${isReview ? 'bad' : ''}`} /> coup joué <span className="dot best" /> meilleur coup
+            </p>
+          )}
+        </div>
+
+        <div className="an-col">
+          <section className="an-card">
+            <h2>Résultat</h2>
+            <div className="an-result">
+              <div className="an-result-main">
+                <span className={`an-result-label tone-${result.tone}`}>{result.label}</span>
+                <span className="an-meta">{metaLine(saved)}</span>
+              </div>
+              <div className="an-stats">
+                <div className="an-stat">
+                  <strong>{s ? s.instinctive : '–'}</strong>
+                  <span>coup{s && s.instinctive > 1 ? 's' : ''} instinctif{s && s.instinctive > 1 ? 's' : ''}</span>
+                </div>
+                <div className="an-stat">
+                  <strong>{s && s.analyzed ? `${s.accuracy} %` : '–'}</strong>
+                  <span>coups justes</span>
+                </div>
+                <div className="an-stat">
+                  <strong>{s ? s.analyzed : '–'}</strong>
+                  <span>coups analysés</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {!analysis && (
+            <section className="an-card an-pending">
+              {error ? (
+                <p className="tone-loss">Analyse impossible : {error}</p>
+              ) : (
+                <>
+                  <p>
+                    Le moteur rejoue la partie et compare chacun de tes coups au meilleur coup qu’il trouve…
+                  </p>
+                  <div className="an-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress?.total ?? 1} aria-valuenow={progress?.done ?? 0}>
+                    <span style={{ width: `${progress && progress.total ? (100 * progress.done) / progress.total : 0}%` }} />
+                  </div>
+                  <p className="an-meta">
+                    {progress ? `${progress.done} / ${progress.total} coups` : 'Préparation…'}
+                  </p>
+                </>
+              )}
+            </section>
+          )}
+
+          {analysis && (
+            <div className="an-lists">
+              <section className="an-card">
+                <h2>Bien joué</h2>
+                {good.length === 0 ? (
+                  <p className="an-empty">Aucun coup marquant cette fois.</p>
+                ) : (
+                  <div className="an-rows">
+                    {good.map((m) => (
+                      <button
+                        type="button"
+                        key={m.ply}
+                        className={`an-row good ${selected?.ply === m.ply ? 'current' : ''}`}
+                        onClick={() => select(m)}
+                      >
+                        <span className="an-num">{m.moveNumber}</span>
+                        <span className="an-row-text">
+                          <span>
+                            Joué : <b>{m.played}</b>
+                          </span>
+                          <span className="an-row-sub">{goodLabel(m)}</span>
+                        </span>
+                        {goodValue(m) && <span className="an-chip good">{goodValue(m)}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+              <section className="an-card">
+                <h2>À revoir</h2>
+                {review.length === 0 ? (
+                  <p className="an-empty">Aucun coup instinctif détecté. Bravo !</p>
+                ) : (
+                  <div className="an-rows">
+                    {review.map((m) => (
+                      <button
+                        type="button"
+                        key={m.ply}
+                        className={`an-row bad ${selected?.ply === m.ply ? 'current' : ''}`}
+                        onClick={() => select(m)}
+                      >
+                        <span className="an-num">{m.moveNumber}</span>
+                        <span className="an-row-text">
+                          <span>
+                            Joué : <b>{m.played}</b>
+                          </span>
+                          <span className="an-row-sub">Meilleur : {m.best}</span>
+                        </span>
+                        <span className="an-chip bad">{lossText(m.loss)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {analysis && selected && (
+            <section className="an-card an-explain">
+              <h2>Explication</h2>
+              <div className="an-explain-head">
+                <span className="an-badge">
+                  <Icon name="coach" size={18} color="#E8C676" />
+                </span>
+                <span>
+                  Entraîneur · coup {selected.moveNumber}
+                  {saved.mode === 'pvp' ? ` (${sideName(selected.side)})` : ''}
+                </span>
+              </div>
+              {explainMove(selected).map((line, i) => (
+                <p key={i}>{line}</p>
+              ))}
+              {isReview && (
+                <p>
+                  <b className="tone-tip">Question à te poser avant chaque coup :</b> {KEY_QUESTION.charAt(0).toLowerCase() + KEY_QUESTION.slice(1)}
+                </p>
+              )}
+              <div className="an-actions">
+                <button type="button" className="gold-btn" disabled title={SOON}>
+                  Rejouer cette position
+                </button>
+                <button type="button" className="gold-btn" disabled title={SOON}>
+                  En faire un exercice
+                </button>
+              </div>
+              <span className="an-note">
+                Analyse du moteur. L’explication détaillée par Claude arrivera à l’étape suivante.
+              </span>
+            </section>
+          )}
+
+          {analysis && !selected && (
+            <section className="an-card">
+              <p className="an-empty">
+                {analysis.moves.length === 0
+                  ? 'Aucun coup à analyser dans cette partie.'
+                  : 'Rien à signaler : tous tes coups étaient justes ou forcés.'}
+              </p>
+              <button type="button" className="start-btn" onClick={props.onNewGame}>
+                Nouvelle partie
+              </button>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

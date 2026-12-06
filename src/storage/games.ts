@@ -1,4 +1,5 @@
 import type { Level } from '../ai/levels';
+import type { GameAnalysis } from '../analysis/analyze';
 import { Game, initialPosition, parseFEN, toFEN, type GameStatus, type Side } from '../engine';
 
 /**
@@ -27,6 +28,8 @@ export interface SavedGame {
   status: 'ongoing' | 'finished' | 'abandoned';
   result?: SavedResult;
   hintsUsed: number;
+  /** Analyse après partie (calculée une seule fois, à la demande). */
+  analysis?: GameAnalysis;
 }
 
 /** Sous-ensemble de l'API localStorage (remplaçable dans les tests). */
@@ -65,9 +68,21 @@ export class GameStore {
     return this.list().find((g) => g.status === 'ongoing');
   }
 
+  /** Enregistre une partie. Une analyse déjà calculée est conservée tant que les coups n'ont pas changé. */
   save(game: SavedGame): void {
-    const others = this.list().filter((g) => g.id !== game.id);
-    this.write([game, ...others]);
+    const all = this.list();
+    const previous = all.find((g) => g.id === game.id);
+    let record = game;
+    if (!game.analysis && previous?.analysis && sameMoves(previous.moves, game.moves)) {
+      record = { ...game, analysis: previous.analysis };
+    }
+    this.write([record, ...all.filter((g) => g.id !== game.id)]);
+  }
+
+  /** Ajoute l'analyse à une partie enregistrée. */
+  attachAnalysis(id: string, analysis: GameAnalysis): void {
+    const saved = this.get(id);
+    if (saved) this.save({ ...saved, analysis });
   }
 
   remove(id: string): void {
@@ -77,6 +92,10 @@ export class GameStore {
   private write(games: SavedGame[]) {
     this.storage.setItem(this.key, JSON.stringify(games));
   }
+}
+
+function sameMoves(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((m, i) => m === b[i]);
 }
 
 function isSavedGame(x: unknown): boolean {
