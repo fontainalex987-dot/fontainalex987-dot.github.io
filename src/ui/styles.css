@@ -2422,8 +2422,53 @@ h2 {
   grid-template-columns: 1.3fr 1fr;
   gap: 16px;
 }
-.home-today {
-  grid-row: span 2;
+.home-program {
+  grid-row: span 3;
+}
+.program-result {
+  font-weight: 600;
+}
+.program-coach {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--gold-dark);
+  border-left: 3px solid var(--gold-2);
+  background: rgba(20, 4, 10, 0.5);
+}
+.program-coach b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--gold-3);
+  font-family: Cinzel, serif;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+.program-steps {
+  display: flex;
+  flex-direction: column;
+}
+.program-method {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.program-method li + li {
+  margin-top: 4px;
+}
+.program-measured {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.program-measured summary {
+  cursor: pointer;
+  color: var(--gold-2);
+}
+.program-measured ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  line-height: 1.5;
 }
 .home-step {
   display: flex;
@@ -2532,7 +2577,7 @@ h2 {
   .home-grid {
     grid-template-columns: 1fr;
   }
-  .home-today {
+  .home-program {
     grid-row: auto;
   }
   .home-hero .start-btn {

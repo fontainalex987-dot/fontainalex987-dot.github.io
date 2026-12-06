@@ -6,9 +6,12 @@ import { LEVELS, type Level } from '../ai/levels';
 import { BLACK, Game, WHITE, countMaterial, moveToString, parseFEN, toFEN, type Side } from '../engine';
 import type { GameAnalysis, MoveAnalysis } from '../analysis/analyze';
 import { moveFeedback, type MoveFeedback } from '../analysis/feedback';
-import { buildExercises, dailySet, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
+import { buildExercises, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
 import { skills as computeSkills, dayKey, dayStreaks } from '../progress/stats';
-import { dailyPlan, levelAdvice } from '../progress/coachPlan';
+import { levelAdvice } from '../progress/coachPlan';
+import { buildProgram, lastObjective, measures, themesWithExercises } from '../progress/coachProgram';
+import { COACH_NOTE, coachPayload, requestCoach, savedCoach, type CoachResponse } from '../coach/claudeCoach';
+import { supabase } from '../storage/cloud';
 import { ProfileStore, type Experience, type Profile } from '../storage/profile';
 import { levelInfo } from '../progress/xp';
 import { ExerciseStore } from '../storage/exercises';
@@ -538,12 +541,57 @@ export function App() {
   // ---------- Profil et accueil ----------
   const playerName = profile?.name ?? 'Toi';
   const advice = useMemo(() => levelAdvice(games, profile?.experience ?? 'rules'), [games, profile]);
-  const daily = useMemo(() => dailySet(exercises, results), [exercises, results]);
-  const plan = dailyPlan(games, results, daily !== null);
   const streak = useMemo(
     () => dayStreaks([...games.filter((g) => g.moves.length > 0).map((g) => dayKey(g.createdAt)), ...exerciseDays]).current,
     [games, exerciseDays],
   );
+
+  // ---------- Le coach : profil mesuré, programme de la séance, coach Claude ----------
+  const measureList = useMemo(() => measures(games), [games]);
+  const latestMeasured = useMemo(() => (measureList[0] ? games.find((g) => g.id === measureList[0].gameId) : undefined), [games, measureList]);
+  const claudeNow = useMemo(() => savedCoach(latestMeasured), [latestMeasured]);
+  const claudeBefore = useMemo(
+    () => (measureList[1] ? savedCoach(games.find((g) => g.id === measureList[1].gameId)) : null),
+    [games, measureList],
+  );
+  const program = useMemo(
+    () => buildProgram({ games, exercises, results, level: advice.level, focus: claudeNow?.focus }, measureList),
+    [games, exercises, results, advice.level, claudeNow, measureList],
+  );
+  const lastObj = useMemo(() => lastObjective(measureList, claudeBefore?.focus), [measureList, claudeBefore]);
+  const [coachCall, setCoachCall] = useState<CoachResponse['status'] | 'loading' | 'idle'>('idle');
+  const coachTried = useRef(new Set<string>());
+  const signedIn = cloud.state.email !== null;
+  // Après chaque nouvelle partie analysée : le coach Claude écrit le bilan et le programme
+  // (une seule fois par partie ; sans clé sur le serveur ou au-delà du plafond, rien n'est facturé).
+  useEffect(() => {
+    if (!signedIn || !latestMeasured || claudeNow || cloud.state.status === 'offline') return;
+    if (coachTried.current.has(latestMeasured.id)) return;
+    coachTried.current.add(latestMeasured.id);
+    const gameId = latestMeasured.id;
+    const payload = coachPayload({
+      name: playerName,
+      experience: profile?.experience ?? 'rules',
+      level: advice.level,
+      game: latestMeasured,
+      measure: measureList[0],
+      history: measureList.slice(1),
+      profile: program.profile,
+      lastObjective: lastObj,
+      exercisesFor: themesWithExercises(games, exercises, results),
+    });
+    setCoachCall('loading');
+    void requestCoach(supabase(), payload).then((r) => {
+      setCoachCall(r.status);
+      if (r.status !== 'ok') {
+        if (r.status === 'error') console.warn('Coach Claude :', r.message);
+        return;
+      }
+      store.setClaudeNote(gameId, COACH_NOTE, JSON.stringify(r.coach));
+      requestSync();
+      bumpData();
+    });
+  }, [signedIn, latestMeasured, claudeNow, cloud.state.status, playerName, profile, advice.level, measureList, program.profile, lastObj, games, exercises, results, requestSync]);
 
   const finishWelcome = useCallback((name: string, experience: Experience) => {
     const saved = profileStore.save({ name, experience, lessonsDone: profileStore.get()?.lessonsDone ?? [], createdAt: new Date().toISOString() });
@@ -757,7 +805,11 @@ export function App() {
         name={playerName}
         level={level}
         advice={advice}
-        plan={plan}
+        program={program}
+        claude={claudeNow}
+        lastObjective={lastObj}
+        claudeLoading={coachCall === 'loading'}
+        results={results}
         streak={streak}
         lessonsDone={profile?.lessonsDone.length ?? 0}
         ongoing={metaRef.current !== null && !over && view.history.length > 0}
@@ -765,7 +817,7 @@ export function App() {
         onContinue={() => navigate('play')}
         onPlayAdvised={() => startGame({ mode: 'ai', level: advice.level, color: lastChoice.mode === 'ai' ? lastChoice.color : 'white' })}
         onChooseGame={openNewGame}
-        onDailyExercise={() => daily && startSession(daily.exercises, `Exercice du jour · ${daily.category.title}`)}
+        onProgramExercises={() => startSession(program.exercises, `Ton programme · ${program.title}`)}
         onRules={() => navigate('rules')}
         onLastGame={() => lastFinished && showAnalysis(lastFinished)}
       />

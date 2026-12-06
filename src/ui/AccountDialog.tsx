@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { coachStatus, euros, type CoachStatus } from '../coach/claudeCoach';
+import { supabase } from '../storage/cloud';
 import { MAX_NAME_LENGTH, cleanName } from '../storage/profile';
 import { Icon } from './icons';
 import type { Cloud } from './useCloud';
@@ -13,6 +15,34 @@ const STATUS_TEXT = {
 
 function timeText(d: Date | null): string {
   return d ? d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+/** État du coach Claude : clé installée sur le serveur ? combien dépensé ce mois-ci ? */
+function CoachClaudeStatus() {
+  const [status, setStatus] = useState<CoachStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void coachStatus(supabase()).then((s) => alive && setStatus(s));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!status) return <p className="account-note">Vérification du coach Claude…</p>;
+  if (status.status === 'not-configured')
+    return (
+      <p className="account-note">
+        Pas encore activé : la clé Claude n’est pas installée sur le serveur. En attendant, ton programme est préparé gratuitement par
+        l’ordinateur.
+      </p>
+    );
+  if (status.status === 'error') return <p className="account-error">Coach Claude injoignable : {status.message}</p>;
+  const full = status.spentEur >= status.capEur;
+  return (
+    <p className={`account-note ${full ? 'tone-loss' : ''}`}>
+      Activé. Ce mois-ci : <b>{euros(status.spentEur)}</b> dépensés sur un plafond de <b>{euros(status.capEur)}</b> (environ 0,10 € par partie).
+      {full ? ' Plafond atteint : le programme reste préparé par l’ordinateur jusqu’au mois prochain.' : ''}
+    </p>
+  );
 }
 
 /** Fenêtre « Compte et synchronisation » (Profil). */
@@ -136,6 +166,12 @@ export function AccountDialog({
             <p className="account-note">
               Tes parties restent aussi enregistrées sur cet appareil, même sans connexion.
             </p>
+            <h2 className="account-sub">Coach Claude</h2>
+            <p className="account-note">
+              Après chaque partie, Claude écrit ton bilan et ton programme à partir des mesures de l’ordinateur. Payé à l’usage, avec un
+              plafond par mois.
+            </p>
+            <CoachClaudeStatus />
           </div>
         ) : (
           <form className="account-body" onSubmit={(e) => void submit(e, 'in')}>

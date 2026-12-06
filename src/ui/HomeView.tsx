@@ -1,7 +1,17 @@
 import guirlandeSrc from '../assets/guirlande.png';
 import { LEVELS } from '../ai/levels';
 import { LESSONS } from '../learn/rules';
-import { PROMOTE_WINDOW, PROMOTE_WINS, type DailyPlan, type LevelAdvice } from '../progress/coachPlan';
+import type { ClaudeCoach } from '../coach/claudeCoach';
+import type { ExerciseResult } from '../exercises/exercises';
+import { PROMOTE_WINDOW, PROMOTE_WINS, type LevelAdvice } from '../progress/coachPlan';
+import {
+  THEME_TITLES,
+  objectiveResultText,
+  objectiveText,
+  themeCount,
+  type LastObjective,
+  type Program,
+} from '../progress/coachProgram';
 import type { LevelInfo } from '../progress/xp';
 import { outcomeOf } from '../progress/xp';
 import type { SavedGame } from '../storage/games';
@@ -12,7 +22,14 @@ export interface HomeViewProps {
   name: string;
   level: LevelInfo | null;
   advice: LevelAdvice;
-  plan: DailyPlan;
+  program: Program;
+  /** Programme réécrit par Claude pour la dernière partie (null sinon). */
+  claude: ClaudeCoach | null;
+  /** Objectif fixé avant la dernière partie, et s'il est atteint. */
+  lastObjective: LastObjective | null;
+  /** Le coach Claude prépare le bilan de la dernière partie. */
+  claudeLoading: boolean;
+  results: ReadonlyMap<string, ExerciseResult>;
   /** Jours d'affilée avec une partie ou un exercice. */
   streak: number;
   lessonsDone: number;
@@ -22,7 +39,7 @@ export interface HomeViewProps {
   onContinue: () => void;
   onPlayAdvised: () => void;
   onChooseGame: () => void;
-  onDailyExercise: () => void;
+  onProgramExercises: () => void;
   onRules: () => void;
   onLastGame: () => void;
 }
@@ -61,11 +78,103 @@ function Step({ done, title, text, action, onClick }: { done: boolean; title: st
   );
 }
 
+const TREND_TEXT = { better: 'en progrès', worse: 'plus fréquent', same: 'stable' } as const;
+
+/** Le programme de la prochaine séance, préparé par le coach après chaque partie. */
+function ProgramCard(p: HomeViewProps & { rulesDone: boolean }) {
+  const prog = p.program;
+  const why = p.claude?.why ?? prog.why;
+  const method = p.claude?.method.length ? p.claude.method : prog.method;
+  const solved = prog.exercises.filter((e) => p.results.get(e.id)?.solved).length;
+  const objective = p.lastObjective && p.lastObjective.gameId === prog.afterGameId ? p.lastObjective : null;
+  const measured = prog.profile.themes.filter((t) => t.errors > 0);
+  const n = prog.exercises.length;
+
+  return (
+    <section className="an-card home-program">
+      <span className="pr-tile-label">Ton programme</span>
+      <h2>{prog.title}</h2>
+      {objective && <p className={`program-result ${objective.check.met ? 'tone-win' : 'tone-loss'}`}>{objectiveResultText(objective)}</p>}
+      {p.claude ? (
+        <div className="program-coach">
+          <b>Le mot du coach</b>
+          <p>{p.claude.message}</p>
+        </div>
+      ) : (
+        p.claudeLoading && <p className="an-meta">Le coach Claude prépare le bilan de ta dernière partie…</p>
+      )}
+      <p>{why}</p>
+
+      <div className="program-steps">
+        {!p.rulesDone && (
+          <Step
+            done={false}
+            title="Apprendre les règles"
+            text={`${p.lessonsDone} leçon${p.lessonsDone > 1 ? 's' : ''} sur ${LESSONS.length} · environ 5 minutes`}
+            action={p.lessonsDone ? 'Continuer' : 'Commencer'}
+            onClick={p.onRules}
+          />
+        )}
+        <Step
+          done={n > 0 && solved === n}
+          title="1. Corrige tes propres erreurs"
+          text={
+            n === 0
+              ? 'Les exercices apparaissent après tes parties : ce sont les positions où tu t’es trompé.'
+              : solved === n
+                ? 'Fait ! Tous les exercices de la séance sont réussis.'
+                : `${n} position${n > 1 ? 's' : ''} tirée${n > 1 ? 's' : ''} de tes parties${prog.exercisesOtherTheme ? '' : ' sur ce point'} · ${solved} réussie${solved > 1 ? 's' : ''}`
+          }
+          action="S’entraîner"
+          onClick={n > 0 ? p.onProgramExercises : undefined}
+        />
+        <div className="home-step">
+          <span className="home-check" aria-hidden="true" />
+          <span className="home-step-text">
+            <b>2. La méthode à appliquer</b>
+            <ul className="program-method">
+              {method.map((m, i) => (
+                <li key={i}>{m}</li>
+              ))}
+            </ul>
+          </span>
+        </div>
+        <Step
+          done={false}
+          title="3. Ta prochaine partie"
+          text={`Objectif : ${objectiveText(prog.objective)} Adversaire : ${LEVELS[prog.game.level].label}, partie coachée.`}
+          action={p.ongoing ? 'Continuer' : 'Jouer'}
+          onClick={p.ongoing ? p.onContinue : p.onPlayAdvised}
+        />
+      </div>
+
+      {prog.profile.games > 0 && (
+        <details className="program-measured">
+          <summary>
+            Ce que le coach a mesuré ({prog.profile.games} partie{prog.profile.games > 1 ? 's' : ''})
+          </summary>
+          <ul>
+            <li>{prog.profile.accuracy} % de coups justes en moyenne</li>
+            {measured.length ? (
+              measured.map((t) => (
+                <li key={t.theme}>
+                  {THEME_TITLES[t.theme]} : {themeCount(t.theme, t.errors)}
+                  {t.trend ? ` · ${TREND_TEXT[t.trend]}` : ''}
+                </li>
+              ))
+            ) : (
+              <li>Aucune erreur grave mesurée.</li>
+            )}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 /** Page d'accueil : ce qu'il y a à faire aujourd'hui, en un coup d'œil. */
 export function HomeView(p: HomeViewProps) {
   const rulesDone = p.lessonsDone >= LESSONS.length;
-  const steps = [!rulesDone, true, p.plan.exerciseAvailable].filter(Boolean).length;
-  const done = (p.plan.played ? 1 : 0) + (p.plan.exerciseAvailable && p.plan.exercise ? 1 : 0);
   const tip = GENERAL_TIPS[new Date().getDate() % GENERAL_TIPS.length];
 
   return (
@@ -106,43 +215,7 @@ export function HomeView(p: HomeViewProps) {
       </section>
 
       <div className="home-grid">
-        <section className="an-card home-today">
-          <h2>Ton entraînement du jour</h2>
-          <span className="an-meta">
-            {done} sur {steps} fait{done > 1 ? 's' : ''} aujourd’hui
-          </span>
-          {!rulesDone && (
-            <Step
-              done={false}
-              title="Apprendre les règles"
-              text={`${p.lessonsDone} leçon${p.lessonsDone > 1 ? 's' : ''} sur ${LESSONS.length} · environ 5 minutes`}
-              action={p.lessonsDone ? 'Continuer' : 'Commencer'}
-              onClick={p.onRules}
-            />
-          )}
-          <Step
-            done={p.plan.played}
-            title="Jouer une partie"
-            text={p.plan.played ? 'Fait ! Regarde le bilan pour voir ce que tu peux améliorer.' : 'Contre l’ordinateur, à ton niveau.'}
-            action="Jouer"
-            onClick={p.ongoing ? p.onContinue : p.onPlayAdvised}
-          />
-          {p.plan.exerciseAvailable ? (
-            <Step
-              done={p.plan.exercise}
-              title="Réussir un exercice"
-              text={p.plan.exercise ? 'Fait ! Tu as corrigé une de tes erreurs.' : 'Une position tirée de tes propres erreurs : trouve le bon coup.'}
-              action="S’entraîner"
-              onClick={p.onDailyExercise}
-            />
-          ) : (
-            <Step
-              done={false}
-              title="Réussir un exercice"
-              text="Les exercices apparaissent après tes premières parties : ils viennent de tes propres erreurs."
-            />
-          )}
-        </section>
+        <ProgramCard {...p} rulesDone={rulesDone} />
 
         <section className="an-card home-level">
           <h2>Ton niveau</h2>
