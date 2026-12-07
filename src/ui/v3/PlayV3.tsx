@@ -33,6 +33,8 @@ export interface PlayV3Props {
   advised: Level;
   recent: RecentGame[];
   ongoing: boolean;
+  /** Objectif mesuré de la prochaine partie (point faible n° 1 du coach), s'il y en a un. */
+  focus?: string;
   onResume: () => void;
   onStart: () => void;
   onBilan: (id: string) => void;
@@ -243,6 +245,11 @@ export function PlayV3(p: PlayV3Props) {
         </>
       )}
 
+      {p.focus && (
+        <div className={c('goal')} style={{ margin: '4px 0 18px' }}>
+          <b style={{ color: 'var(--v3-gold)' }}>Focus de cette partie :</b> {p.focus}
+        </div>
+      )}
       <button type="button" className={c(`btn big${p.mobile ? ' full' : ''}`)} onClick={p.onStart}>
         Commencer la partie <Icon name="arrow" />
       </button>

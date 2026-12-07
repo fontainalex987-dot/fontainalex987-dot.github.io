@@ -35,7 +35,20 @@ export interface SettingRow {
   control: ReactNode;
 }
 
+export interface MeasuresView {
+  /** « Pas encore assez de parties pour une tendance fiable » ou la tendance chiffrée. */
+  trendText: string;
+  analyzed: number;
+  /** Perte moyenne par coup (pions) et gaffes pour 100 coups sur les 10 dernières parties ; null sans partie analysée. */
+  avgLoss: number | null;
+  blundersPer100: number | null;
+  phases: { label: string; per100: number | null }[];
+  types: { label: string; count: number }[];
+  levels: { label: string; played: number; wins: number; draws: number; losses: number }[];
+}
+
 export interface MeV3Props {
+  measures: MeasuresView;
   name: string;
   streak: number;
   fleurs: number;
@@ -222,6 +235,58 @@ export function MeV3(p: MeV3Props) {
             </section>
           </div>
         </>
+      )}
+
+      {show('progress') && (
+        <section className={c('card glass stack')} style={{ gap: 12, marginTop: 18 }}>
+          <h3 className={c('t cz')}>Ta progression, mesurée</h3>
+          <p className={c('s')}>{p.measures.trendText}</p>
+          {p.measures.avgLoss !== null && p.measures.blundersPer100 !== null && (
+            <div className={c('tiles')}>
+              <div>
+                <b>{p.measures.avgLoss.toFixed(2).replace('.', ',')}</b>
+                <span>pion perdu par coup</span>
+              </div>
+              <div>
+                <b>{p.measures.blundersPer100.toString().replace('.', ',')}</b>
+                <span>gaffes pour 100 coups</span>
+              </div>
+              <div>
+                <b>{p.measures.analyzed}</b>
+                <span>parties analysées</span>
+              </div>
+            </div>
+          )}
+          <div className={c('grid2')}>
+            <div className={c('stack')} style={{ gap: 8 }}>
+              <b>Par phase de la partie</b>
+              {p.measures.phases.map((ph) => (
+                <div key={ph.label} className={c('row')} style={{ justifyContent: 'space-between' }}>
+                  <span>{ph.label}</span>
+                  <b style={{ color: 'var(--v3-gold)' }}>{ph.per100 === null ? '–' : `${ph.per100.toString().replace('.', ',')} pour 100 coups`}</b>
+                </div>
+              ))}
+              {p.measures.types.length > 0 && <b style={{ marginTop: 8 }}>Tes erreurs, par type</b>}
+              {p.measures.types.map((t) => (
+                <div key={t.label} className={c('row')} style={{ justifyContent: 'space-between' }}>
+                  <span>{t.label}</span>
+                  <b style={{ color: 'var(--v3-gold)' }}>{t.count}</b>
+                </div>
+              ))}
+            </div>
+            <div className={c('stack')} style={{ gap: 8 }}>
+              <b>Résultats par niveau</b>
+              {p.measures.levels.map((l) => (
+                <div key={l.label} className={c('row')} style={{ justifyContent: 'space-between' }}>
+                  <span>{l.label}</span>
+                  <b style={{ color: 'var(--v3-gold)' }}>
+                    {l.played === 0 ? 'pas encore joué' : `${l.wins} V · ${l.draws} N · ${l.losses} D`}
+                  </b>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       )}
 
       {show('trophies') && (

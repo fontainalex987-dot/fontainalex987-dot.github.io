@@ -9,7 +9,7 @@ import { adviceFor } from '../analysis/review';
 import { CATEGORY_BY_ID, buildExercises, categoryQueue, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
 import { countedGames, dayKey } from '../progress/stats';
 import { START_LEVEL, levelAdvice } from '../progress/coachPlan';
-import { buildProgram, lastObjective, measures, themesWithExercises } from '../progress/coachProgram';
+import { buildProgram, lastObjective, measures, objectiveText, themesWithExercises } from '../progress/coachProgram';
 import { COACH_NOTE, coachPayload, requestCoach, savedCoach, type CoachResponse } from '../coach/claudeCoach';
 import { supabase } from '../storage/cloud';
 import { ProfileStore, type Experience, type Profile } from '../storage/profile';
@@ -22,6 +22,8 @@ import { ReviewStore } from '../learn/review';
 import { CHAPTERS } from '../learn/curriculum';
 import { LearnStore, allStatuses, chapterStatus, nextStep, stepsOf, totals as learnTotals } from '../learn/progress';
 import { challengeAsExercise, challengeOfDay } from '../learn/challenges';
+import { PHASE_LABELS, PHASES } from '../analysis/measures';
+import { ERROR_TYPE_LABELS, progressReport, trendText } from '../progress/report';
 import { rankOf, strengthOf, themeScores, trophiesOf, weakestTheme } from '../progress/counters';
 import { ExerciseView } from './ExerciseView';
 import { PrefsContext } from './prefs';
@@ -1007,6 +1009,7 @@ export function App() {
     else setExamChapter(chapter.n);
   };
 
+  const report = progressReport(games);
   const hasRealStrength = strengthOf(games, learn);
   const themes = themeScores(games);
   const weakest = weakestTheme(themes);
@@ -1159,6 +1162,7 @@ export function App() {
         onChoice={(c) => setLastChoice({ mode: c.mode, level: c.level, color: c.color, coached: c.coached })}
         records={records}
         advised={advice.level}
+        focus={program.profile.games > 0 ? objectiveText(program.objective) : undefined}
         recent={recentGames}
         ongoing={ongoing}
         onResume={resumeGame}
@@ -1170,6 +1174,15 @@ export function App() {
   } else {
     tabContent = (
       <MeV3
+        measures={{
+          trendText: trendText(report),
+          analyzed: report.analyzed,
+          avgLoss: report.analyzed ? report.recent.avgLoss : null,
+          blundersPer100: report.analyzed ? report.recent.blundersPer100 : null,
+          phases: PHASES.map((ph) => ({ label: PHASE_LABELS[ph], per100: report.byPhase[ph].moves >= 10 ? report.byPhase[ph].per100 : null })),
+          types: report.byType.slice(0, 4).map((t) => ({ label: ERROR_TYPE_LABELS[t.type], count: t.count })),
+          levels: LEVEL_ORDER.map((lv) => ({ label: LEVELS[lv].label, ...report.byLevel[lv] })),
+        }}
         name={playerName}
         streak={gardenStreak(garden)}
         fleurs={totalFlowers(garden)}

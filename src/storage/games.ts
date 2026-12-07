@@ -1,5 +1,6 @@
 import type { Level } from '../ai/levels';
 import { upgradeAnalysis, type GameAnalysis } from '../analysis/analyze';
+import { measureAnalysis, type GameMeasures } from '../analysis/measures';
 import { Game, initialPosition, parseFEN, toFEN, type GameStatus, type Side } from '../engine';
 
 /**
@@ -32,6 +33,8 @@ export interface SavedGame {
   coached?: boolean;
   /** Analyse après partie (calculée une seule fois, à la demande). */
   analysis?: GameAnalysis;
+  /** Mesures du moteur gardées avec la partie : perte moyenne, gaffes pour 100 coups, erreurs par type et par phase. */
+  measures?: GameMeasures;
   /**
    * Réponses de Claude recollées par le joueur (mode copier-coller).
    * Clé : « game » pour le bilan de la partie, ou le numéro du demi-coup (ply) pour un coup précis.
@@ -66,7 +69,11 @@ export class GameStore {
     }
     if (!Array.isArray(data)) return [];
     return (data.filter(isSavedGame) as SavedGame[])
-      .map((g) => (g.analysis ? { ...g, analysis: upgradeAnalysis(g.analysis) } : g)) // anciennes règles de jugement
+      .map((g) => {
+        if (!g.analysis) return g;
+        const analysis = upgradeAnalysis(g.analysis); // anciennes règles de jugement
+        return analysis === g.analysis ? g : { ...g, analysis, measures: undefined }; // mesures à recalculer
+      })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
@@ -91,7 +98,7 @@ export class GameStore {
     let record = game;
     // L'analyse et les réponses de Claude restent attachées tant que les coups ne changent pas.
     if (previous && sameMoves(previous.moves, game.moves)) {
-      if (!record.analysis && previous.analysis) record = { ...record, analysis: previous.analysis };
+      if (!record.analysis && previous.analysis) record = { ...record, analysis: previous.analysis, measures: previous.measures };
       if (!record.claudeNotes && previous.claudeNotes) record = { ...record, claudeNotes: previous.claudeNotes };
     }
     if (previous && sameContent(previous, record)) return false;
@@ -103,7 +110,7 @@ export class GameStore {
   /** Ajoute l'analyse à une partie enregistrée. */
   attachAnalysis(id: string, analysis: GameAnalysis, now: Date = new Date()): void {
     const saved = this.get(id);
-    if (saved) this.save({ ...saved, analysis, updatedAt: now.toISOString() });
+    if (saved) this.save({ ...saved, analysis, measures: measureAnalysis(analysis), updatedAt: now.toISOString() });
   }
 
   /** Enregistre (ou efface si text est vide) une réponse de Claude recollée par le joueur. */
