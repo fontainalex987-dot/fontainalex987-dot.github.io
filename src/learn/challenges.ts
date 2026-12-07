@@ -39,14 +39,23 @@ function fenOf(pos: Raw['pos']): string {
 
 const TITLES = ['Donne pour mieux prendre', 'La grande rafle', 'Un pion pour deux', 'Le sacrifice qui ouvre', 'Une prise qui en cache une autre'];
 
-export const CHALLENGES: Challenge[] = (verified as unknown as Raw[]).map((r, i) => ({
-  id: `defi.${i + 1}`,
-  title: TITLES[i % TITLES.length],
+/**
+ * Positions écartées par le moteur de l'appli (tests/challenges-verify.test.ts) : leur meilleur coup n'a pas au moins
+ * un pion d'avance sur le suivant (défi 7 : 0,9 pion ; défi 14 : 0,1 pion). Elles ne sont jamais proposées.
+ */
+const REJECTED = new Set([7, 14]);
+
+export const CHALLENGES: Challenge[] = (verified as unknown as Raw[])
+  .map((r, i) => ({ r, n: i + 1 }))
+  .filter(({ n }) => !REJECTED.has(n))
+  .map(({ r, n }) => ({
+  id: `defi.${n}`,
+  title: TITLES[(n - 1) % TITLES.length],
   goal: r.gain > 1 ? `Les Blancs jouent et gagnent ${r.gain} pions.` : 'Les Blancs jouent et gagnent un pion.',
   fen: fenOf(r.pos),
   line: r.line,
   gain: r.gain,
-  level: r.gain >= 3 ? 'Difficile' : r.gain === 2 ? 'Moyen' : 'Facile',
+  level: r.gain >= 3 ? 'Difficile' as const : r.gain === 2 ? 'Moyen' as const : 'Facile' as const,
 }));
 
 /** Défi du jour : change chaque jour, le même pour tous les appareils. */

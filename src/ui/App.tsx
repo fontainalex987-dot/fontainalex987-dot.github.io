@@ -53,7 +53,8 @@ import { gameDetail, historyRows, opponentLabel, resultLabel } from './labels';
 import type { NewGameChoice } from './choice';
 import { HomeV3 } from './v3/HomeV3';
 import { LearnV3 } from './v3/LearnV3';
-import { LessonStub } from './v3/LessonStub';
+import { LessonPlayer } from './v3/LessonPlayer';
+import { solutionOf, type LessonExercise } from '../learn/gen';
 import { MeV3, type SettingRow } from './v3/MeV3';
 import { PlayV3, type LevelRecord } from './v3/PlayV3';
 import { Icon as V3Icon, Shell, c, useIsMobile, type Tab } from './v3/kit';
@@ -782,6 +783,14 @@ export function App() {
     setSession(null);
   }, [session]);
 
+  /** Un exercice de leçon raté (ou réussi avec indice ou erreur) : il revient demain, puis 3 et 7 jours plus tard. */
+  const missedExercise = useCallback((ex: LessonExercise) => {
+    const best = solutionOf(ex);
+    if (!best) return; // seuls les exercices « joue le coup » se rejouent dans la révision
+    reviewStore.add({ id: ex.id, fen: ex.fen, best, source: 'lesson', ref: ex.lessonId });
+    bumpReview();
+  }, []);
+
   const copyInvite = useCallback(() => {
     const url = window.location.origin + '/';
     void navigator.clipboard?.writeText(url).catch(() => undefined);
@@ -1312,15 +1321,27 @@ export function App() {
       />,
     );
   } else if (lessonId || examChapter) {
-    focus = legacy(
-      <LessonStub
-        lessonId={lessonId}
-        examChapter={examChapter}
+    focus = (
+      <PrefsContext.Provider value={{ ...prefs, showNumbers: true }}>
+      <LessonPlayer
+        key={lessonId ?? `exam${examChapter}`}
+        mode={lessonId ? { type: 'lesson', lessonId } : { type: 'exam', chapter: examChapter! }}
+        judge={judge}
         onClose={() => {
           setLessonId(null);
           setExamChapter(null);
         }}
-      />,
+        onLessonDone={(id, stars) => {
+          setLearn(learnStore.completeLesson(id, stars));
+          setGarden(gardenStore.complete('learn').garden);
+        }}
+        onExamDone={(chapter, score, passed) => {
+          setLearn(learnStore.completeExam(chapter, score, passed));
+          if (passed) setGarden(gardenStore.complete('learn').garden);
+        }}
+        onMissed={missedExercise}
+      />
+      </PrefsContext.Provider>
     );
   } else if (lessonsOpen) {
     focus = legacy(

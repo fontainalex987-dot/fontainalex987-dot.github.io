@@ -4171,3 +4171,25 @@ button.path-step:hover {
     --board: min(calc(100vw - 28px), calc(100vh - 330px));
   }
 }
+
+/* ===== Leçons, exercices et épreuves (plein écran) ===== */
+.v3-lesson {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.v3-lesson .v3-fbody {
+  --lesson-board: min(620px, calc(100vh - 150px));
+}
+.v3.m .v3-lesson .v3-fbody {
+  --lesson-board: calc(100vw - 24px);
+}
+.v3-lesson .v3-bhost {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
