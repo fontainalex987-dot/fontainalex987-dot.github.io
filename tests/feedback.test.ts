@@ -95,7 +95,7 @@ describe('panneau du coach en partie coachée', () => {
 
   it('affiche le retour sur le dernier coup et explique la prise', () => {
     const view = coachView(input({ coached: true, feedback: fb }));
-    expect(view.feedback).toMatchObject({ tone: 'error', label: 'Erreur', played: '32-28', title: 'Ton pion 28 peut être pris.', highlight: '23x32' });
+    expect(view.feedback).toMatchObject({ tone: 'error', label: 'Attention !', played: '32-28', title: 'Ton pion 28 peut être pris.', highlight: '23x32' });
     expect(view.feedback!.lines[0]).toContain(`Il fallait jouer ${fb.best}.`);
     expect(view.text).toContain('Ton coup 32-28 l’a permis');
     expect(view.text).not.toContain('Choisis une pièce');
@@ -133,7 +133,7 @@ describe('coach en direct : trois verdicts et cas nommés', () => {
   it('à vérifier : petite perte (0,3 pion)', () => {
     const fb = moveFeedback(facts('W:W24,31,33,36,37,41,44,46,47,49,50:B1,2,3,4,5,6,7,8,10,15,16,17,22,45', '31-26'));
     expect(fb.kind).toBe('check');
-    expect(VERDICT_LABELS[fb.kind]).toBe('À vérifier');
+    expect(VERDICT_LABELS[fb.kind]).toBe('Correct, il y avait mieux');
   });
 
   it('mauvaise prise : la rafle choisie se fait reprendre', () => {

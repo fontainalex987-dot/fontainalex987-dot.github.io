@@ -62,9 +62,9 @@ export interface MoveFeedback {
 
 /** Étiquette du verdict, affichée en petites capitales au-dessus de la phrase. */
 export const VERDICT_LABELS: Record<MoveFeedback['kind'], string> = {
-  good: 'Bon',
-  check: 'À vérifier',
-  error: 'Erreur',
+  good: 'Bon coup',
+  check: 'Correct, il y avait mieux',
+  error: 'Attention !',
   forced: 'Coup forcé',
 };
 

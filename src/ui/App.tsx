@@ -3,7 +3,7 @@ import bouquetSrc from '../assets/fleurs-bouquet.png';
 import flowerSrc from '../assets/fleur-seule.png';
 import { AiClient } from '../ai/client';
 import { LEVELS, type Level } from '../ai/levels';
-import { BLACK, Game, WHITE, countMaterial, moveToString, parseFEN, toFEN, type Move, type Side } from '../engine';
+import { BLACK, Game, WHITE, countMaterial, moveToString, parseFEN, parseMove, toFEN, type Move, type Side } from '../engine';
 import type { GameAnalysis, MoveAnalysis } from '../analysis/analyze';
 import { dangerMarks, moveFeedback, type MoveFeedback } from '../analysis/feedback';
 import { CATEGORY_BY_ID, buildExercises, categoryQueue, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
@@ -29,7 +29,7 @@ import { ProgressView } from './ProgressView';
 import type { SyncResult } from '../storage/sync';
 import { AccountDialog } from './AccountDialog';
 import { AnalysisView, type AnalysisProgress } from './AnalysisView';
-import { Board } from './Board';
+import { Board, type BoardArrow } from './Board';
 import { coachView } from './coach';
 import {
   Brand,
@@ -161,6 +161,8 @@ export function App() {
     boot ? choiceOf(boot.meta) : { mode: 'ai', level: 'moyen', color: 'white' },
   );
   const [dialogOpen, setDialogOpen] = useState(false);
+  /** Flèche verte du coup plus sûr, montrée après « Reprendre ». */
+  const [arrow, setArrow] = useState<BoardArrow | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [message, setMessage] = useState<string | undefined>(
     boot && boot.game.history.length > 0 ? 'Partie reprise là où tu l’avais laissée.' : undefined,
@@ -263,6 +265,7 @@ export function App() {
   const flipped = settings.mode === 'ai' && settings.humanSide === BLACK;
 
   const clearTransient = () => {
+    setArrow(null);
     setSelection(null);
     setMessage(undefined);
     setHintSquare(null);
@@ -373,6 +376,8 @@ export function App() {
       refresh();
       return;
     }
+    // « Reprendre » après une alerte du coach : on montre ensuite un coup plus sûr (flèche verte).
+    const saferMove = held && feedback?.fb?.best ? feedback.fb.best : null;
     if (!game.undo()) return;
     coachAiRef.current?.cancelAll();
     setFeedback(null);
@@ -381,10 +386,15 @@ export function App() {
       while (game.history.length > 0 && game.turn !== settings.humanSide) game.undo();
     }
     clearTransient();
+    const safer = saferMove ? parseMove(game.position, saferMove) : null;
+    if (safer) {
+      setArrow({ path: safer.path, kind: 'ok' });
+      setMessage('Essaie mieux : la flèche verte montre un coup plus sûr. Tu peux le jouer ou en trouver un autre.');
+    }
     setAiInfo(undefined);
     setOverlayDismissed(false);
     refresh();
-  }, [game, settings]);
+  }, [feedback, game, held, settings]);
 
   /** L'ordinateur joue la réponse qu'il gardait (le joueur garde son coup). */
   const release = useCallback(() => {
@@ -795,6 +805,9 @@ export function App() {
   const dangerSquares = new Map<number, string>();
   danger?.pieces.forEach((sq) => dangerSquares.set(sq, 'danger'));
   if (danger?.landing) dangerSquares.set(danger.landing, 'threat');
+  // Flèche rouge sur la réponse dangereuse tant que l'ordinateur attend ; flèche verte après « Reprendre ».
+  const dangerReply = held && shownFeedback?.fb?.danger ? parseMove(view.position, shownFeedback.fb.danger.reply) : null;
+  const boardArrows: BoardArrow[] = [...(dangerReply ? [{ path: dangerReply.path, kind: 'bad' as const }] : []), ...(arrow ? [arrow] : [])];
   const dotOf = (row: { whitePly?: number; blackPly?: number }): MoveDot | undefined => {
     if (settings.mode !== 'ai' || !settings.coached) return undefined;
     const ply = settings.humanSide === WHITE ? row.whitePly : row.blackPly;
@@ -811,7 +824,7 @@ export function App() {
   if (held) {
     coach.tone = 'wait';
     coach.title = 'L’ordinateur attend';
-    coach.text = 'Regarde les cases rouges. Tu peux reprendre ton coup, ou le garder et laisser l’ordinateur jouer.';
+    coach.text = 'Regarde la flèche rouge : c’est la prise que tu laisses. Tu peux reprendre ton coup, ou continuer.';
   }
   if (hintLoading && !thinking) {
     coach.title = 'Je cherche un indice…';
@@ -1049,6 +1062,7 @@ export function App() {
                   onSquareClick={onSquareClick}
                   overlay={overlay}
                   marks={dangerSquares}
+                  arrows={boardArrows}
                 />
               </section>
 

@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import flowerSrc from '../assets/fleur-seule.png';
 import pieceBlack from '../assets/piece-noir.png';
 import pieceGold from '../assets/piece-or.png';
-import { coordToSquare, isKing, type Move, type Position } from '../engine';
+import { coordToSquare, isKing, squareToCoord, type Move, type Position } from '../engine';
 import { usePrefs } from './prefs';
 
 export interface BoardProps {
@@ -25,6 +25,14 @@ export interface BoardProps {
   overlay?: ReactNode;
   /** Classes supplémentaires par case (écran d'analyse : coup joué, meilleur coup). */
   marks?: ReadonlyMap<number, string>;
+  /** Flèches tracées sur le plateau (réponse dangereuse en rouge, coup plus sûr en vert). */
+  arrows?: readonly BoardArrow[];
+}
+
+export interface BoardArrow {
+  /** Cases suivies par la flèche (départ, étapes, arrivée). */
+  path: readonly number[];
+  kind: 'bad' | 'ok';
 }
 
 export function Board(props: BoardProps) {
@@ -100,9 +108,44 @@ export function Board(props: BoardProps) {
       <img className="corner-flower br" src={flowerSrc} alt="" />
       <div className="board" role="grid" aria-label="Damier">
         {cells}
+        {props.arrows && props.arrows.length > 0 && <ArrowLayer arrows={props.arrows} flipped={flipped} />}
       </div>
       {props.overlay}
     </div>
   );
 }
 
+
+/** Centre d'une case en pourcentage du plateau (0 à 100), selon l'orientation. */
+function centerOf(sq: number, flipped: boolean): { x: number; y: number } {
+  const { r, c } = squareToCoord(sq);
+  const vr = flipped ? 9 - r : r;
+  const vc = flipped ? 9 - c : c;
+  return { x: (vc + 0.5) * 10, y: (vr + 0.5) * 10 };
+}
+
+/** Flèches par-dessus le plateau : ne captent aucun clic. */
+function ArrowLayer({ arrows, flipped }: { arrows: readonly BoardArrow[]; flipped: boolean }) {
+  return (
+    <svg className="arrow-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        {(['bad', 'ok'] as const).map((k) => (
+          <marker key={k} id={`arrowhead-${k}`} viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto">
+            <path d="M0 0L10 5L0 10z" className={`arrow-head ${k}`} />
+          </marker>
+        ))}
+      </defs>
+      {arrows.map((a, i) => {
+        const pts = a.path.map((sq) => centerOf(sq, flipped));
+        if (pts.length < 2) return null;
+        // La pointe s'arrête avant le centre de la dernière case, pour ne pas cacher la pièce.
+        const last = pts[pts.length - 1];
+        const prev = pts[pts.length - 2];
+        const len = Math.hypot(last.x - prev.x, last.y - prev.y) || 1;
+        const end = { x: last.x - ((last.x - prev.x) / len) * 2.4, y: last.y - ((last.y - prev.y) / len) * 2.4 };
+        const d = ['M', pts[0].x, pts[0].y, ...pts.slice(1, -1).flatMap((p) => ['L', p.x, p.y]), 'L', end.x, end.y].join(' ');
+        return <path key={i} d={d} className={`arrow-line ${a.kind}`} markerEnd={`url(#arrowhead-${a.kind})`} />;
+      })}
+    </svg>
+  );
+}

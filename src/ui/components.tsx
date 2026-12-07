@@ -264,7 +264,7 @@ function HoldActions({ actions, compact = false }: { actions: GameActions; compa
         Reprendre
       </button>
       <button type="button" className="gold-btn" onClick={actions.onRelease}>
-        Laisser jouer
+        Continuer
       </button>
     </div>
   );
