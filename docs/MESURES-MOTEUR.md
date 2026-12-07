@@ -45,3 +45,18 @@ Quand un coup tentant est mauvais, le bilan le classe « à revoir » et propose
 ## Limite connue
 
 Difficile réfléchit 1,5 s maximum : sur un téléphone plus lent, il voit moins loin et joue un peu moins bien qu'ici.
+
+## Mesures du 7 décembre 2026 (étape 1 V3, après plafonnement du temps à 1,5 s)
+
+20 parties par duel, couleurs alternées, mêmes réglages de niveaux. Facile et Moyen respectent désormais le plafond de temps (approfondissement progressif).
+
+| Duel (A contre B) | V – N – D de A | Victoires de A | Temps moyen par coup de A | Coup le plus long de A |
+|---|---|---|---|---|
+| Facile contre aléatoire | 20-0-0 | 100 % | 6,5 ms | 36 ms |
+| Moyen contre aléatoire | 20-0-0 | 100 % | 145 ms | 823 ms |
+| Difficile contre aléatoire | 20-0-0 | 100 % | 1,0 s | 1 580 ms |
+| Moyen contre Facile | 20-0-0 | 100 % | 158 ms | 873 ms |
+| Difficile contre Facile | 20-0-0 | 100 % | 1,07 s | 1 560 ms |
+| Difficile contre Moyen | 19-0-1 | 95 % | non fiable | non fiable |
+
+Difficile dépasse la limite de 1,5 s d'environ 5 % (la recherche vérifie l'horloge tous les 1 024 nœuds). La ligne de temps de Difficile contre Moyen est inexploitable (un coup chronométré à plus de 900 s : machine en pause pendant la mesure) ; le score 19-0-1 reste valable.
