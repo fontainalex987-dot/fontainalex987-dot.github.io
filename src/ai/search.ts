@@ -135,21 +135,28 @@ export class Searcher {
     };
   }
 
-  /** Score exact de chaque coup à la racine (sert aux niveaux avec « bruit »). */
-  scoreAllMoves(pos: Position, depth: number): ScoredMove[] {
-    this.deadline = Infinity;
+  /**
+   * Score exact de chaque coup à la racine (sert aux niveaux avec « bruit »).
+   * Approfondissement progressif : si `timeMs` est écoulé en cours de route, on garde les scores
+   * du dernier niveau de profondeur terminé (jamais un résultat à moitié calculé).
+   */
+  scoreAllMoves(pos: Position, depth: number, timeMs?: number): ScoredMove[] {
+    this.deadline = timeMs !== undefined ? now() + timeMs : Infinity;
     this.stopped = false;
     this.nodes = 0;
     const moves = generateMoves(pos);
-    const out: ScoredMove[] = [];
+    let done: ScoredMove[] = moves.map((move) => ({ move, score: 0 }));
     for (let d = 1; d <= depth; d++) {
-      out.length = 0;
+      const out: ScoredMove[] = [];
       for (const move of moves) {
         const score = -this.negamax(applyMove(pos, move), d - 1, -INF, INF, 1);
+        if (this.stopped) break;
         out.push({ move, score });
       }
+      if (this.stopped) break;
+      done = out;
     }
-    return out.sort((a, b) => b.score - a.score);
+    return done.sort((a, b) => b.score - a.score);
   }
 
   /** Score d’N coup précis (du point de vue du camp qui le joue), à la profondeur donnée. */

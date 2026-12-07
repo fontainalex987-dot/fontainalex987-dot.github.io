@@ -110,6 +110,9 @@ describe.skipIf(!env.BENCH)('mesure des niveaux', () => {
       avgPiecesLostA: avg(r.lostA),
       msPerMoveA: avg(ms.a),
       msPerMoveB: avg(ms.b),
+      // Temps du coup le plus long (ms) : doit rester sous 1,5 s.
+      maxMsA: ms.a.length ? Math.round(Math.max(...ms.a)) : null,
+      maxMsB: ms.b.length ? Math.round(Math.max(...ms.b)) : null,
     };
     console.log(JSON.stringify(line));
     if (env.OUT) appendFileSync(env.OUT, JSON.stringify(line) + '\n');

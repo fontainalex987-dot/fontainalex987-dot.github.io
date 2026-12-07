@@ -1,4 +1,5 @@
 import { NUM_SQUARES } from './board';
+import { INTERNATIONAL, type Rules } from './rules';
 
 /** Camp : 1 = Blancs (joueur du bas, cases 31-50 au départ), -1 = Noirs. */
 export type Side = 1 | -1;
@@ -23,11 +24,11 @@ export function emptyBoard(): Int8Array {
   return new Int8Array(NUM_SQUARES + 1);
 }
 
-export function initialPosition(): Position {
+export function initialPosition(rules: Readonly<Rules> = INTERNATIONAL): Position {
   const board = emptyBoard();
   for (let sq = 1; sq <= 20; sq++) board[sq] = BLACK_MAN;
   for (let sq = 31; sq <= 50; sq++) board[sq] = WHITE_MAN;
-  return { board, turn: WHITE };
+  return { board, turn: rules.firstSide };
 }
 
 export function clonePosition(pos: Position): Position {

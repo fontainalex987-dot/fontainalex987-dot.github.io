@@ -18,6 +18,9 @@ export interface LevelConfig {
   blunderChance: number;
 }
 
+/** Temps maximal de réflexion de l'ordinateur et du coach pour un coup (le calcul tourne dans le Web Worker). */
+export const MAX_THINK_MS = 1500;
+
 export const LEVELS: Record<Level, LevelConfig> = {
   facile: { label: 'Facile', depth: 2, timeMs: 400, margin: 120, blunderChance: 0.1 },
   moyen: { label: 'Moyen', depth: 4, timeMs: 1000, margin: 35, blunderChance: 0 },
@@ -63,7 +66,7 @@ export function chooseMove(
     return { move, score: NaN, depth: 0, nodes: 0, forced: false };
   }
 
-  const scored = searcher.scoreAllMoves(pos, cfg.depth);
+  const scored = searcher.scoreAllMoves(pos, cfg.depth, cfg.timeMs);
   const pick = pickWithinMargin(scored, cfg.margin, random);
   return { move: pick.move, score: pick.score, depth: cfg.depth, nodes: searcher.nodes, forced: false };
 }

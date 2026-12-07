@@ -1,4 +1,5 @@
 import { applyMove, generateMoves, sameMove, type Move } from './moves';
+import { INTERNATIONAL, assertSupported, type Rules } from './rules';
 import { moveToString, parseMove } from './notation';
 import {
   BLACK,
@@ -43,7 +44,12 @@ export class Game {
   /** Camp qui a abandonné, s'il y en a un. */
   private resignedSide: Side | null = null;
 
-  constructor(start: Position = initialPosition()) {
+  constructor(
+    start: Position = initialPosition(),
+    /** Règles du jeu (internationales par défaut). */
+    readonly rules: Readonly<Rules> = INTERNATIONAL,
+  ) {
+    assertSupported(rules);
     this.positions = [start];
   }
 
@@ -64,7 +70,7 @@ export class Game {
   }
 
   legalMoves(): Move[] {
-    if (!this.legalCache) this.legalCache = generateMoves(this.position);
+    if (!this.legalCache) this.legalCache = generateMoves(this.position, this.rules);
     return this.legalCache;
   }
 
@@ -87,7 +93,7 @@ export class Game {
       side: before.turn,
       byKing: isKing(before.board[move.from]),
     };
-    this.positions.push(applyMove(before, move));
+    this.positions.push(applyMove(before, move, this.rules));
     this.played.push(record);
     this.legalCache = null;
     return record;
