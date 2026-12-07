@@ -6,21 +6,25 @@ import { LEVELS, type Level } from '../ai/levels';
 import { BLACK, Game, WHITE, countMaterial, moveToString, parseFEN, toFEN, type Move, type Side } from '../engine';
 import type { GameAnalysis, MoveAnalysis } from '../analysis/analyze';
 import { dangerMarks, moveFeedback, type MoveFeedback } from '../analysis/feedback';
-import { buildExercises, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
+import { CATEGORY_BY_ID, buildExercises, categoryQueue, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
 import { dayKey, dayStreaks } from '../progress/stats';
-import { levelAdvice } from '../progress/coachPlan';
+import { START_LEVEL, dailyPlan, levelAdvice } from '../progress/coachPlan';
+import { todayItems } from '../progress/today';
 import { buildProgram, lastObjective, measures, themesWithExercises } from '../progress/coachProgram';
 import { COACH_NOTE, coachPayload, requestCoach, savedCoach, type CoachResponse } from '../coach/claudeCoach';
 import { supabase } from '../storage/cloud';
 import { ProfileStore, type Experience, type Profile } from '../storage/profile';
 import { levelInfo } from '../progress/xp';
 import { ExerciseStore } from '../storage/exercises';
-import { AcademyView } from './AcademyView';
+import { exportGames, downloadText } from '../storage/export';
+import { PrefsStore, type Prefs } from '../storage/prefs';
 import { ExerciseView } from './ExerciseView';
-import { HistoryView } from './HistoryView';
+import { LearnView } from './LearnView';
+import { ProfileView } from './ProfileView';
+import { PrefsContext } from './prefs';
 import { HomeView } from './HomeView';
 import { RulesView } from './RulesView';
-import { WelcomeView } from './WelcomeView';
+import { WelcomeView, type WelcomeStart } from './WelcomeView';
 import { ProgressView } from './ProgressView';
 import type { SyncResult } from '../storage/sync';
 import { AccountDialog } from './AccountDialog';
@@ -75,6 +79,7 @@ const HINTS_PER_GAME = 3;
 const store = new GameStore(browserStorage() ?? new MemoryStorage());
 const exerciseStore = new ExerciseStore(browserStorage() ?? new MemoryStorage());
 const profileStore = new ProfileStore(browserStorage() ?? new MemoryStorage());
+const prefsStore = new PrefsStore(browserStorage() ?? new MemoryStorage());
 
 /** Séance d'exercices en cours (Académie). */
 interface ExerciseSession {
@@ -138,7 +143,9 @@ export function App() {
   const [profile, setProfile] = useState<Profile | null>(() => profileStore.get());
   const [screen, setScreen] = useState<ScreenId>('home');
   const [session, setSession] = useState<ExerciseSession | null>(null);
-  const [academyFocus, setAcademyFocus] = useState<CategoryId | null>(null);
+  /** Page Apprendre : le guide des règles est ouvert (sinon, la page d'ensemble). */
+  const [lessonsOpen, setLessonsOpen] = useState(false);
+  const [prefs, setPrefs] = useState<Prefs>(() => prefsStore.get());
   /** Change quand les parties ou les exercices enregistrés changent (analyse, synchro, exercice). */
   const [dataVersion, bumpData] = useReducer((n: number) => n + 1, 0);
   const backgroundAiRef = useRef<AiClient | null>(null);
@@ -636,12 +643,27 @@ export function App() {
     });
   }, [signedIn, latestMeasured, claudeNow, cloud.state.status, playerName, profile, advice.level, measureList, program.profile, lastObj, games, exercises, results, requestSync]);
 
-  const finishWelcome = useCallback((name: string, experience: Experience) => {
-    const saved = profileStore.save({ name, experience, lessonsDone: profileStore.get()?.lessonsDone ?? [], createdAt: new Date().toISOString() });
-    setProfile(saved);
-    setScreen(experience === 'new' ? 'rules' : 'home');
-    window.scrollTo(0, 0);
-  }, []);
+  const finishWelcome = useCallback(
+    (name: string, experience: Experience, start: WelcomeStart) => {
+      const before = profileStore.get();
+      const saved = profileStore.save({
+        name,
+        experience,
+        lessonsDone: before?.lessonsDone ?? [],
+        lessonDays: before?.lessonDays ?? {},
+        createdAt: new Date().toISOString(),
+      });
+      setProfile(saved);
+      if (start === 'play') {
+        startGame({ mode: 'ai', level: levelAdvice(store.list(), experience).level ?? START_LEVEL[experience], color: 'white' });
+      } else if (start === 'rules') {
+        setScreen('learn');
+        setLessonsOpen(true);
+      } else setScreen('home');
+      window.scrollTo(0, 0);
+    },
+    [startGame],
+  );
 
   const renamePlayer = useCallback((name: string) => {
     const current = profileStore.get();
@@ -650,35 +672,51 @@ export function App() {
 
   const lessonDone = useCallback((n: number) => setProfile(profileStore.lessonDone(n)), []);
 
-  const navigate = useCallback(
-    (id: ScreenId) => {
-      if (id === 'profile') {
-        setAccountOpen(true);
-        return;
-      }
-      if (id === 'coach') {
-        if (game.status().kind !== 'ongoing' && game.history.length > 0 && metaRef.current) openAnalysis();
-        else if (lastFinished) showAnalysis(lastFinished);
-        return;
-      }
-      setAnalysisOpen(false);
-      setSession(null);
-      if (id !== 'academy') setAcademyFocus(null);
-      // La fenêtre Nouvelle partie n'a de sens que sur l'écran de jeu ; sans partie, on la rouvre en y revenant.
-      setDialogOpen(id === 'play' && metaRef.current === null);
-      setScreen(id);
-      window.scrollTo(0, 0);
-    },
-    [game, lastFinished, openAnalysis, showAnalysis],
-  );
+  const navigate = useCallback((id: ScreenId) => {
+    setAnalysisOpen(false);
+    setSession(null);
+    setLessonsOpen(false);
+    // La fenêtre Nouvelle partie n'a de sens que sur l'écran de jeu ; sans partie, on la rouvre en y revenant.
+    setDialogOpen(id === 'play' && metaRef.current === null);
+    setScreen(id);
+    window.scrollTo(0, 0);
+  }, []);
+
+  /** Ouvre le guide des règles (page Apprendre). */
+  const openLessons = useCallback(() => {
+    setAnalysisOpen(false);
+    setSession(null);
+    setDialogOpen(false);
+    setScreen('learn');
+    setLessonsOpen(true);
+    window.scrollTo(0, 0);
+  }, []);
 
   const startSession = useCallback((queue: Exercise[], title: string) => {
     if (!queue.length) return;
     setAnalysisOpen(false);
+    setLessonsOpen(false);
     setSession({ queue, title });
-    setScreen('academy');
+    setScreen('learn');
     window.scrollTo(0, 0);
   }, []);
+
+  /** « S'entraîner sur le point n° 1 » : les exercices du premier thème qui en a, sinon la page Apprendre. */
+  const train = useCallback(
+    (ids: CategoryId[]) => {
+      const id = ids.find((c) => categoryQueue(exercises, results, c).length > 0);
+      if (id) startSession(categoryQueue(exercises, results, id), CATEGORY_BY_ID[id].title);
+      else navigate('learn');
+    },
+    [exercises, navigate, results, startSession],
+  );
+
+  const exportNow = useCallback(() => {
+    const e = exportGames(store.list());
+    downloadText(e.filename, e.text);
+  }, []);
+
+  const updatePrefs = useCallback((next: Prefs) => setPrefs(prefsStore.save(next)), []);
 
   const recordExercise = useCallback(
     (id: string, success: boolean) => {
@@ -840,11 +878,19 @@ export function App() {
     ) : null;
 
   const nav = {
-    current: analysisOpen ? ('coach' as ScreenId) : screen,
+    current: screen,
     onNavigate: navigate,
-    canCoach: Boolean(lastFinished) || (over && view.history.length > 0),
     syncStatus: cloud.state.status,
   };
+
+  // « Aujourd'hui · 1 sur 3 » : leçon du jour, exercices du programme, partie coachée.
+  const today = todayItems({
+    lessonsDone: profile?.lessonsDone ?? [],
+    lessonDays: profile?.lessonDays ?? {},
+    today: dayKey(new Date()),
+    plan: dailyPlan(games, results, program.exercises.length > 0),
+  });
+  const hasGames = games.some((g) => g.moves.length > 0);
 
   let page: ReactElement | null = null;
   if (analysisOpen && analysisState) {
@@ -873,50 +919,25 @@ export function App() {
         name={playerName}
         level={level}
         advice={advice}
+        hasGames={hasGames}
         program={program}
         claude={claudeNow}
         lastObjective={lastObj}
         claudeLoading={coachCall === 'loading'}
-        results={results}
         streak={streak}
-        lessonsDone={profile?.lessonsDone.length ?? 0}
+        today={today}
         ongoing={metaRef.current !== null && !over && view.history.length > 0}
         lastGame={lastFinished}
         onContinue={() => navigate('play')}
         onPlayAdvised={() => startGame({ mode: 'ai', level: advice.level, color: lastChoice.mode === 'ai' ? lastChoice.color : 'white' })}
         onChooseGame={openNewGame}
-        onProgramExercises={() => startSession(program.exercises, `Ton programme · ${program.title}`)}
-        onRules={() => navigate('rules')}
+        onLesson={openLessons}
+        onExercises={() => startSession(program.exercises, `Ton programme · ${program.title}`)}
         onLastGame={() => lastFinished && showAnalysis(lastFinished)}
+        onProfile={() => navigate('profile')}
       />
     );
-  } else if (screen === 'rules') {
-    page = (
-      <RulesView
-        lessonsDone={profile?.lessonsDone ?? []}
-        onLessonDone={lessonDone}
-        onPlay={() => startGame({ mode: 'ai', level: advice.level, color: 'white' })}
-        onClose={() => navigate('home')}
-      />
-    );
-  } else if (screen === 'progress') {
-    page = (
-      <ProgressView
-        games={games}
-        progress={cloud.state.progress}
-        signedIn={cloud.state.email !== null}
-        playerName={playerName}
-        pendingAnalyses={pending.length}
-        onOpenCategory={(id) => {
-          setAcademyFocus(id);
-          navigate('academy');
-        }}
-        onOpenHistory={() => navigate('history')}
-      />
-    );
-  } else if (screen === 'history') {
-    page = <HistoryView games={games} exerciseDays={exerciseDays} onAnalyze={analyzeById} />;
-  } else if (screen === 'academy') {
+  } else if (screen === 'learn') {
     page = session ? (
       <ExerciseView
         key={session.title + session.queue[0]?.id}
@@ -927,19 +948,57 @@ export function App() {
         onResult={recordExercise}
         onClose={() => setSession(null)}
       />
+    ) : lessonsOpen ? (
+      <RulesView
+        lessonsDone={profile?.lessonsDone ?? []}
+        onLessonDone={lessonDone}
+        onPlay={() => startGame({ mode: 'ai', level: advice.level, color: 'white' })}
+        onClose={() => setLessonsOpen(false)}
+      />
     ) : (
-      <AcademyView
+      <LearnView
         exercises={exercises}
         results={results}
+        lessonsDone={profile?.lessonsDone ?? []}
         pendingAnalyses={pending.length}
-        focus={academyFocus}
+        onLessons={openLessons}
         onStart={startSession}
         onPlay={() => navigate('play')}
+      />
+    );
+  } else if (screen === 'progress') {
+    page = (
+      <ProgressView
+        games={games}
+        progress={cloud.state.progress}
+        signedIn={cloud.state.email !== null}
+        streak={streak}
+        pendingAnalyses={pending.length}
+        onAnalyze={analyzeById}
+        onTrain={train}
+        onPlay={() => navigate('play')}
+        onProfile={() => navigate('profile')}
+      />
+    );
+  } else if (screen === 'profile') {
+    page = (
+      <ProfileView
+        name={playerName}
+        level={level}
+        xp={cloud.state.progress?.xp ?? null}
+        cloud={cloud}
+        prefs={prefs}
+        onPrefs={updatePrefs}
+        onAccount={() => setAccountOpen(true)}
+        onExport={exportNow}
+        gameCount={games.filter((g) => g.moves.length > 0).length}
+        inviteUrl={`${window.location.origin}/`}
       />
     );
   }
 
   return (
+    <PrefsContext.Provider value={prefs}>
     <div className="screen">
       <Rail {...nav} />
       <div className="main">
@@ -1026,10 +1085,11 @@ export function App() {
           canClose={metaRef.current !== null}
           onStart={startGame}
           onClose={() => setDialogOpen(false)}
-          onAccount={() => setAccountOpen(true)}
-          signedIn={cloud.state.email !== null}
+          advised={advice.level}
+          hints={HINTS_PER_GAME}
         />
       )}
     </div>
+    </PrefsContext.Provider>
   );
 }

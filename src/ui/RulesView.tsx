@@ -76,9 +76,9 @@ export function RulesView({ lessonsDone, onLessonDone, onPlay, onClose }: RulesV
       <header className="an-header">
         <button type="button" className="chip-btn" onClick={onClose}>
           <Icon name="back" size={18} color="#E8C676" />
-          Accueil
+          Apprendre
         </button>
-        <h1>APPRENDRE LES RÈGLES</h1>
+        <h1>LES RÈGLES</h1>
         <span className="an-sub">
           Leçon {index + 1} sur {LESSONS.length} · {lesson.title}
         </span>

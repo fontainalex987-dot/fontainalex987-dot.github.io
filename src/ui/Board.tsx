@@ -3,6 +3,7 @@ import flowerSrc from '../assets/fleur-seule.png';
 import pieceBlack from '../assets/piece-noir.png';
 import pieceGold from '../assets/piece-or.png';
 import { coordToSquare, isKing, type Move, type Position } from '../engine';
+import { usePrefs } from './prefs';
 
 export interface BoardProps {
   position: Position;
@@ -27,8 +28,9 @@ export interface BoardProps {
 }
 
 export function Board(props: BoardProps) {
-  const { position, selectedPath, targets, pendingCaptures, mustCaptureFrom, lastMove, flipped, showNumbers } =
-    props;
+  const { position, selectedPath, targets, pendingCaptures, mustCaptureFrom, lastMove, flipped } = props;
+  // Un écran peut masquer les numéros (leçons) ; le réglage du Profil les masque partout.
+  const showNumbers = props.showNumbers && usePrefs().showNumbers;
   const lastSquares = new Set(lastMove ? lastMove.path : []);
 
   const cells = [];

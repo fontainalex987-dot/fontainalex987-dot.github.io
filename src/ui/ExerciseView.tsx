@@ -48,7 +48,7 @@ export function ExerciseView({ title, queue, results, judge, onResult, onClose }
         <header className="an-header">
           <button type="button" className="chip-btn" onClick={onClose}>
             <Icon name="back" size={18} color="#E8C676" />
-            Retour à l’Académie
+            Retour à Apprendre
           </button>
           <h1>SÉANCE TERMINÉE</h1>
         </header>
@@ -57,7 +57,7 @@ export function ExerciseView({ title, queue, results, judge, onResult, onClose }
             {score.ok} position{score.ok > 1 ? 's' : ''} réussie{score.ok > 1 ? 's' : ''} du premier coup sur {score.done}.
           </p>
           <button type="button" className="start-btn" onClick={onClose}>
-            Retour à l’Académie
+            Retour à Apprendre
           </button>
         </section>
       </div>
@@ -133,7 +133,7 @@ export function ExerciseView({ title, queue, results, judge, onResult, onClose }
       <header className="an-header">
         <button type="button" className="chip-btn" onClick={onClose}>
           <Icon name="back" size={18} color="#E8C676" />
-          Académie
+          Apprendre
         </button>
         <h1>EXERCICE</h1>
         <span className="an-sub">

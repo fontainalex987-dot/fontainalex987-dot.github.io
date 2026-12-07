@@ -54,13 +54,11 @@ export function Icon({
   );
 }
 
-export const NAV_ITEMS: { id: string; label: string; short: string; icon: IconName; mobile: boolean }[] = [
-  { id: 'home', label: 'Accueil', short: 'Accueil', icon: 'home', mobile: true },
-  { id: 'play', label: 'Jouer', short: 'Jouer', icon: 'play', mobile: true },
-  { id: 'academy', label: 'Académie', short: 'Académie', icon: 'academy', mobile: true },
-  { id: 'coach', label: 'Bilan de partie', short: 'Bilan', icon: 'coach', mobile: false },
-  { id: 'progress', label: 'Progression', short: 'Progrès', icon: 'progress', mobile: true },
-  { id: 'history', label: 'Historique', short: 'Historique', icon: 'history', mobile: false },
-  { id: 'profile', label: 'Profil', short: 'Profil', icon: 'profile', mobile: true },
-  { id: 'settings', label: 'Paramètres', short: 'Paramètres', icon: 'settings', mobile: false },
+/** Les 5 entrées de navigation, dans l'ordre (PC : rail à gauche ; mobile : barre d'onglets). */
+export const NAV_ITEMS: { id: 'home' | 'play' | 'learn' | 'progress' | 'profile'; label: string; icon: IconName }[] = [
+  { id: 'home', label: 'Accueil', icon: 'home' },
+  { id: 'play', label: 'Jouer', icon: 'play' },
+  { id: 'learn', label: 'Apprendre', icon: 'academy' },
+  { id: 'progress', label: 'Progrès', icon: 'progress' },
+  { id: 'profile', label: 'Profil', icon: 'profile' },
 ];

@@ -18,7 +18,7 @@ function timeText(d: Date | null): string {
 }
 
 /** État du coach Claude : clé installée sur le serveur ? combien dépensé ce mois-ci ? */
-function CoachClaudeStatus() {
+export function CoachClaudeStatus() {
   const [status, setStatus] = useState<CoachStatus | null>(null);
   useEffect(() => {
     let alive = true;
@@ -100,7 +100,7 @@ export function AccountDialog({
           <Icon name="close" />
         </button>
         <div className="dialog-head">
-          <h1 id="account-title">PROFIL</h1>
+          <h1 id="account-title">COMPTE</h1>
           <span>Ton prénom et la sauvegarde de tes parties</span>
         </div>
 

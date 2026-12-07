@@ -15,10 +15,18 @@ export interface Profile {
   experience: Experience;
   /** Numéros des leçons du guide des règles terminées. */
   lessonsDone: number[];
+  /** Jour (AAAA-MM-JJ, heure locale) où chaque leçon a été terminée, par numéro de leçon. */
+  lessonDays?: Record<string, string>;
   createdAt: string;
 }
 
 export const MAX_NAME_LENGTH = 24;
+
+/** Jour local au format AAAA-MM-JJ. */
+export function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
 
 export function cleanName(name: string): string {
   return name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH);
@@ -37,6 +45,7 @@ export class ProfileStore {
         name: p.name,
         experience: p.experience === 'new' || p.experience === 'regular' ? p.experience : 'rules',
         lessonsDone: Array.isArray(p.lessonsDone) ? p.lessonsDone.filter((n) => typeof n === 'number') : [],
+        lessonDays: p.lessonDays && typeof p.lessonDays === 'object' ? p.lessonDays : {},
         createdAt: typeof p.createdAt === 'string' ? p.createdAt : new Date().toISOString(),
       };
     } catch {
@@ -50,10 +59,14 @@ export class ProfileStore {
     return clean;
   }
 
-  /** Marque une leçon du guide comme terminée. */
-  lessonDone(n: number): Profile | null {
+  /** Marque une leçon du guide comme terminée (et note le jour : la page Accueil propose une leçon par jour). */
+  lessonDone(n: number, today: string = localDay(new Date())): Profile | null {
     const p = this.get();
     if (!p || p.lessonsDone.includes(n)) return p;
-    return this.save({ ...p, lessonsDone: [...p.lessonsDone, n].sort((a, b) => a - b) });
+    return this.save({
+      ...p,
+      lessonsDone: [...p.lessonsDone, n].sort((a, b) => a - b),
+      lessonDays: { ...p.lessonDays, [n]: today },
+    });
   }
 }

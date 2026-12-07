@@ -1,4 +1,7 @@
+import { LEVELS } from '../ai/levels';
 import { WHITE, type DrawReason, type GameStatus, type PlayedMove, type Side } from '../engine';
+import { outcomeOf } from '../progress/xp';
+import type { SavedGame } from '../storage/games';
 
 export function sideName(side: Side): string {
   return side === WHITE ? 'Blancs' : 'Noirs';
@@ -48,3 +51,37 @@ export function historyRows(history: readonly PlayedMove[]): HistoryRow[] {
   });
   return rows;
 }
+
+export interface ResultLabel {
+  text: string;
+  tone: 'win' | 'loss' | 'draw';
+}
+
+/** Résultat d'une partie enregistrée, en un mot (liste des parties, Accueil). */
+export function resultLabel(g: SavedGame): ResultLabel {
+  if (g.status === 'abandoned') return { text: 'Laissée de côté', tone: 'draw' };
+  if (g.status === 'ongoing') return { text: 'En cours', tone: 'draw' };
+  if (!g.result) return { text: '–', tone: 'draw' };
+  if (g.mode === 'pvp') {
+    return g.result.kind === 'draw' ? { text: 'Nul', tone: 'draw' } : { text: `${sideName(g.result.winner)} gagnent`, tone: 'win' };
+  }
+  const o = outcomeOf(g);
+  return o === 'win' ? { text: 'Victoire', tone: 'win' } : o === 'draw' ? { text: 'Nul', tone: 'draw' } : { text: 'Défaite', tone: 'loss' };
+}
+
+/** « 34 coups · 3 à revoir » : nombre de coups du joueur et coups à revoir quand la partie est analysée. */
+export function gameDetail(g: SavedGame): string {
+  const n = Math.ceil(g.moves.length / 2);
+  const parts = [`${n} coup${n > 1 ? 's' : ''}`];
+  if (g.analysis) {
+    const k = g.analysis.summary.instinctive;
+    if (k > 0) parts.push(`${k} à revoir`);
+  } else if (g.status === 'finished') {
+    parts.push('analyse en cours');
+  }
+  if (g.replayOf) parts.push('position rejouée');
+  return parts.join(' · ');
+}
+
+/** Adversaire d'une partie : le niveau de l'ordinateur, ou « Deux joueurs ». */
+export const opponentLabel = (g: SavedGame): string => (g.mode === 'ai' ? LEVELS[g.level].label : 'Deux joueurs');

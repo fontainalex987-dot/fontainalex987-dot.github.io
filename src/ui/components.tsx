@@ -10,19 +10,12 @@ import type { CloudStatus } from './useCloud';
 import { Icon, NAV_ITEMS } from './icons';
 import type { HistoryRow } from './labels';
 
-const SOON = 'Bientôt disponible';
+export type ScreenId = 'home' | 'play' | 'learn' | 'progress' | 'profile';
 
-/** Le guide des règles est ouvert depuis l'Accueil : l'icône Accueil reste allumée. */
-const navCurrent = (nav: NavProps, id: ScreenId) => nav.current === id || (id === 'home' && nav.current === 'rules');
-
-export type ScreenId = 'home' | 'rules' | 'play' | 'academy' | 'coach' | 'progress' | 'history' | 'profile' | 'settings';
-
-/** Navigation entre les écrans. « Profil » ouvre la fenêtre Compte ; « Entraîneur IA » la dernière analyse. */
+/** Navigation entre les 5 écrans (le même texte sous chaque icône sur PC et sur mobile). */
 export interface NavProps {
   current: ScreenId;
   onNavigate: (id: ScreenId) => void;
-  /** « Entraîneur IA » n'est actif que s'il y a une partie terminée à analyser. */
-  canCoach: boolean;
   /** État de la synchronisation (pastille sur l'icône Profil). */
   syncStatus: CloudStatus;
 }
@@ -35,49 +28,47 @@ const SYNC_LABEL: Record<CloudStatus, string> = {
   error: 'erreur de synchronisation',
 };
 
-const NAV_TITLES: Partial<Record<ScreenId, string>> = {
-  home: 'Accueil',
-  play: 'Jouer',
-  academy: 'Académie : exercices tirés de tes erreurs',
-  coach: 'Bilan de ta dernière partie avec le coach',
-  progress: 'Progression',
-  history: 'Historique des parties',
+const NAV_HINTS: Record<ScreenId, string> = {
+  home: 'Accueil : ce qu’il y a à faire aujourd’hui',
+  play: 'Jouer une partie',
+  learn: 'Apprendre : règles, exercices et méthode',
+  progress: 'Progrès : tes parties et ce qui te coûte des pions',
+  profile: 'Profil, compte et réglages',
 };
 
-function navState(id: string, nav: NavProps) {
-  const sid = id as ScreenId;
-  const onClick = () => nav.onNavigate(sid);
-  if (sid === 'profile')
-    return { current: false, enabled: true, onClick, title: `Profil et synchronisation (${SYNC_LABEL[nav.syncStatus]})` };
-  if (sid === 'settings') return { current: false, enabled: false, onClick: undefined, title: '' };
-  if (sid === 'coach' && !nav.canCoach)
-    return { current: false, enabled: false, onClick: undefined, title: 'Bilan : disponible après ta première partie terminée' };
-  return { current: navCurrent(nav, sid), enabled: true, onClick, title: NAV_TITLES[sid] ?? '' };
-}
-
-/** Rail d'icônes à gauche (PC). */
-export function Rail(nav: NavProps) {
+function NavButtons({ nav, icon, className }: { nav: NavProps; icon: number; className: string }) {
   return (
-    <nav className="rail" aria-label="Navigation principale">
-      <img className="rail-logo" src={flowerSrc} alt="" />
+    <>
       {NAV_ITEMS.map((item) => {
-        const st = navState(item.id, nav);
+        const current = nav.current === item.id;
+        const hint = item.id === 'profile' ? `${NAV_HINTS.profile} (${SYNC_LABEL[nav.syncStatus]})` : NAV_HINTS[item.id];
         return (
           <button
             key={item.id}
             type="button"
-            className={`rail-btn ${st.current ? 'current' : ''}`}
-            aria-label={st.title || item.label}
-            aria-current={st.current ? 'page' : undefined}
-            aria-disabled={!st.enabled}
-            title={st.title || `${item.label} · ${SOON}`}
-            onClick={st.onClick}
+            className={`${className} ${current ? 'current' : ''}`}
+            aria-current={current ? 'page' : undefined}
+            title={hint}
+            onClick={() => nav.onNavigate(item.id)}
           >
-            <Icon name={item.icon} size={22} />
-            {item.id === 'profile' && <span className={`sync-badge status-${nav.syncStatus}`} aria-hidden="true" />}
+            <span className="tab-icon">
+              <Icon name={item.icon} size={icon} />
+              {item.id === 'profile' && <span className={`sync-badge status-${nav.syncStatus}`} aria-hidden="true" />}
+            </span>
+            <span className="nav-label">{item.label}</span>
           </button>
         );
       })}
+    </>
+  );
+}
+
+/** Rail de navigation à gauche (PC). */
+export function Rail(nav: NavProps) {
+  return (
+    <nav className="rail" aria-label="Navigation principale">
+      <img className="rail-logo" src={flowerSrc} alt="" />
+      <NavButtons nav={nav} icon={22} className="rail-btn" />
     </nav>
   );
 }
@@ -86,26 +77,7 @@ export function Rail(nav: NavProps) {
 export function TabBar(nav: NavProps) {
   return (
     <nav className="tabbar" aria-label="Navigation principale">
-      {NAV_ITEMS.filter((i) => i.mobile).map((item) => {
-        const st = navState(item.id, nav);
-        return (
-          <button
-            key={item.id}
-            type="button"
-            className={st.current ? 'current' : ''}
-            aria-current={st.current ? 'page' : undefined}
-            aria-disabled={!st.enabled}
-            title={st.title || `${item.label} · ${SOON}`}
-            onClick={st.onClick}
-          >
-            <span className="tab-icon">
-              <Icon name={item.icon} size={24} />
-              {item.id === 'profile' && <span className={`sync-badge status-${nav.syncStatus}`} aria-hidden="true" />}
-            </span>
-            {item.short}
-          </button>
-        );
-      })}
+      <NavButtons nav={nav} icon={24} className="" />
     </nav>
   );
 }

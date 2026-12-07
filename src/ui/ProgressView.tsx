@@ -1,23 +1,15 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import guirlandeSrc from '../assets/guirlande.png';
 import type { CategoryId } from '../exercises/exercises';
-import { CATEGORY_BY_ID } from '../exercises/exercises';
+import { ERROR_LABELS, frequentErrors, gameStats, type ErrorId, type FrequentError } from '../progress/stats';
+import { levelInfo } from '../progress/xp';
 import type { ServerProgress } from '../storage/cloud';
 import type { SavedGame } from '../storage/games';
-import {
-  SKILL_HELP,
-  SKILL_LABELS,
-  frequentErrors,
-  gameStats,
-  skills as computeSkills,
-  type ErrorId,
-  type SkillId,
-} from '../progress/stats';
-import { levelInfo } from '../progress/xp';
 import { LevelRing, xpText } from './components';
+import { gameDetail, opponentLabel, resultLabel } from './labels';
 
-/** Exercices conseillés pour chaque type d'erreur fréquente. */
-const ADVICE: Record<ErrorId, CategoryId[]> = {
+/** Exercices qui travaillent chaque type d'erreur fréquente (le premier thème est proposé en entraînement ciblé). */
+export const ADVICE: Record<ErrorId, CategoryId[]> = {
   instinctive: ['traps', 'reply'],
   'missed-capture': ['traps', 'reply'],
   'missed-combination': ['reply', 'traps'],
@@ -26,219 +18,197 @@ const ADVICE: Record<ErrorId, CategoryId[]> = {
 };
 
 const DAY_LABELS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+const RECENT = 5;
 
 function dayLabel(day: string): string {
   const [y, m, d] = day.split('-').map(Number);
   return DAY_LABELS[new Date(y, m - 1, d).getDay()];
 }
 
-/** Radar des 4 compétences (losange de la maquette) avec les vraies valeurs. */
-function SkillsRadar({ values }: { values: Record<SkillId, number> | null }) {
-  const cx = 140;
-  const cy = 120;
-  const R = 80;
-  // Vision en haut, Anticipation à droite, Stratégie en bas, Décision à gauche.
-  const pt = (id: SkillId, scale: number): string => {
-    const k = (scale * R) / 100;
-    switch (id) {
-      case 'vision':
-        return `${cx},${cy - k}`;
-      case 'anticipation':
-        return `${cx + k},${cy}`;
-      case 'strategy':
-        return `${cx},${cy + k}`;
-      case 'decision':
-        return `${cx - k},${cy}`;
-    }
-  };
-  const ids: SkillId[] = ['vision', 'anticipation', 'strategy', 'decision'];
-  const ring = (p: number) => ids.map((id) => pt(id, p)).join(' ');
-  return (
-    <svg width="100%" height="240" viewBox="0 0 280 240" role="img" aria-label="Radar des compétences">
-      <g fill="none" stroke="#7A5A24" strokeWidth="1">
-        <polygon points={ring(100)} />
-        <polygon points={ring(66)} />
-        <polygon points={ring(33)} />
-        <path d={`M${cx} ${cy - R}V${cy + R}M${cx - R} ${cy}H${cx + R}`} />
-      </g>
-      {values && (
-        <polygon
-          points={ids.map((id) => pt(id, values[id])).join(' ')}
-          fill="rgba(232,198,118,.3)"
-          stroke="#E8C676"
-          strokeWidth="2"
-        />
-      )}
-      <g fontFamily="Inter,system-ui,sans-serif" fontSize="12" fill="#F1E6D6" textAnchor="middle">
-        <text x={cx} y={cy - R - 10}>
-          Vision {values ? values.vision : ''}
-        </text>
-        <text x={cx + R + 26} y={cy + 4}>
-          Anticipation
-        </text>
-        <text x={cx + R + 26} y={cy + 20} fill="#E8C676">
-          {values ? values.anticipation : ''}
-        </text>
-        <text x={cx} y={cy + R + 20}>
-          Stratégie {values ? values.strategy : ''}
-        </text>
-        <text x={cx - R - 22} y={cy + 4}>
-          Décision
-        </text>
-        <text x={cx - R - 22} y={cy + 20} fill="#E8C676">
-          {values ? values.decision : ''}
-        </text>
-      </g>
-    </svg>
-  );
+/** Ce qui coûte des pions : les causes d'erreur les plus fréquentes (le total seulement s'il n'y a pas de cause précise). */
+export function costlyErrors(games: readonly SavedGame[]): { total: number; list: FrequentError[] } {
+  const all = frequentErrors(games);
+  return { total: all[0]?.count ?? 0, list: all.length > 1 ? all.slice(1) : all };
 }
 
 export interface ProgressViewProps {
   games: SavedGame[];
   progress: ServerProgress | null;
   signedIn: boolean;
-  playerName: string;
+  /** Jours d'affilée avec une partie ou un exercice. */
+  streak: number;
   /** Parties terminées en attente d'analyse (calculée en arrière-plan). */
   pendingAnalyses: number;
-  onOpenCategory: (id: CategoryId) => void;
-  onOpenHistory: () => void;
+  onAnalyze: (id: string) => void;
+  /** Entraînement ciblé : lance les exercices du premier de ces thèmes qui en a. */
+  onTrain: (ids: CategoryId[]) => void;
+  onPlay: () => void;
+  onProfile: () => void;
 }
 
+/** « Progrès » : niveau, 5 chiffres, XP de la semaine, dernières parties, ce qui coûte des pions. */
 export function ProgressView(props: ProgressViewProps) {
   const { games, progress } = props;
   const stats = useMemo(() => gameStats(games), [games]);
-  const sk = useMemo(() => computeSkills(games), [games]);
-  const errors = useMemo(() => frequentErrors(games), [games]);
+  const costly = useMemo(() => costlyErrors(games), [games]);
+  const list = useMemo(
+    () => games.filter((g) => g.moves.length > 0 && g.status !== 'ongoing').sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [games],
+  );
+  const [all, setAll] = useState(false);
   const level = progress ? levelInfo(progress.xp) : null;
+  const week = progress ? progress.days.reduce((n, d) => n + d.xp, 0) : 0;
   const maxDay = Math.max(1, ...(progress?.days.map((d) => d.xp) ?? [0]));
-  const advice = ADVICE[errors[1]?.id ?? errors[0]?.id ?? 'instinctive'];
+  const maxError = Math.max(1, ...costly.list.map((e) => e.count));
+  const shown = all ? list : list.slice(0, RECENT);
+
+  const header = (
+    <header className="an-header">
+      <h1>PROGRÈS</h1>
+      <span className="an-sub">Ce que tu as accompli, et où il reste à travailler</span>
+      <img className="an-garland" src={guirlandeSrc} alt="" />
+    </header>
+  );
+
+  // Un nouveau joueur : un message utile et un seul bouton, pas de cartes vides.
+  if (list.length === 0) {
+    return (
+      <div className="page progress-page">
+        {header}
+        <section className="an-card empty-state">
+          <h2>Joue ta première partie</h2>
+          <p>Ici apparaîtront ton niveau, tes parties et les erreurs qui te coûtent des pions.</p>
+          <button type="button" className="start-btn" onClick={props.onPlay}>
+            Jouer
+          </button>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="page progress-page">
-      <header className="an-header">
-        <h1>PROGRESSION</h1>
-        <span className="an-sub">Ton évolution au fil des parties</span>
-        <img className="an-garland" src={guirlandeSrc} alt="" />
-      </header>
+      {header}
 
-      <section className="an-card pr-hero">
-        <LevelRing size={150} stroke={10} label={level ? String(level.level) : '–'} fraction={level ? level.inLevel / level.span : 0} />
-        <div className="pr-hero-text">
-          <span className="pr-name">{props.playerName}</span>
-          <div className="pr-xpbar">
-            <div style={{ width: `${level ? (100 * level.inLevel) / level.span : 0}%` }} />
+      <div className="pr-top">
+        <section className="an-card pr-hero">
+          <div className="pr-hero-main">
+            {level ? (
+              <>
+                <LevelRing size={110} stroke={9} label={String(level.level)} fraction={level.inLevel / level.span} />
+                <div className="pr-hero-text">
+                  <span className="pr-name">Niveau {level.level}</span>
+                  <div className="pr-xpbar">
+                    <div style={{ width: `${(100 * level.inLevel) / level.span}%` }} />
+                  </div>
+                  <span className="pr-xp">
+                    {xpText(level.toNext)} XP avant le niveau {level.level + 1} · {xpText(progress!.xp)} XP au total
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="pr-hero-text">
+                <span className="pr-name">Garde ta progression</span>
+                <span className="pr-xp">
+                  {props.signedIn
+                    ? 'Calcul de ton niveau…'
+                    : 'Crée ton compte pour voir ton niveau et ton XP, et retrouver tes parties sur le PC et le téléphone.'}
+                </span>
+                {!props.signedIn && (
+                  <button type="button" className="gold-btn" onClick={props.onProfile}>
+                    Ouvrir mon profil
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          {level ? (
-            <>
-              <span className="pr-xp">
-                {xpText(progress!.xp)} XP · niveau {level.level} · plus que {xpText(level.toNext)} XP avant le niveau {level.level + 1}
-              </span>
-              <span className="an-meta">
-                Tu gagnes de l’XP à chaque partie contre l’ordinateur et à chaque exercice réussi.
-              </span>
-            </>
-          ) : (
-            <span className="pr-xp">
-              {props.signedIn
-                ? 'Calcul de ton XP…'
-                : 'Crée ton compte (Profil) pour suivre ton XP et ton niveau.'}
-            </span>
-          )}
-        </div>
-        <div className="pr-streak">
-          <span className="pr-chip">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FF8A4C" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 3c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-6 1-9z" />
-            </svg>
-            Série : {stats.winStreak} victoire{stats.winStreak > 1 ? 's' : ''}
-          </span>
-          <button type="button" className="link-btn" onClick={props.onOpenHistory}>
-            Voir l’historique
-          </button>
-        </div>
-      </section>
-
-      <div className="pr-tiles">
-        {(
-          [
-            ['Parties', stats.played],
-            ['Victoires', stats.wins],
-            ['Nuls', stats.draws],
-            ['Défaites', stats.losses],
-            ['Taux de victoire', stats.winRate === null ? '–' : `${stats.winRate} %`],
-          ] as const
-        ).map(([label, value]) => (
-          <div key={label} className="an-card pr-tile">
-            <span className="pr-tile-label">{label}</span>
-            <span className="pr-tile-value">{value}</span>
+          <div className="pr-tiles">
+            {(
+              [
+                ['parties', stats.played, ''],
+                ['victoires', stats.wins, 'win'],
+                ['nuls', stats.draws, 'draw'],
+                ['défaites', stats.losses, 'loss'],
+                [`jour${props.streak > 1 ? 's' : ''} de suite`, props.streak, ''],
+              ] as const
+            ).map(([label, value, tone]) => (
+              <div key={label} className="pr-tile">
+                <span className={`pr-tile-value ${tone ? `tone-${tone}` : ''}`}>{value}</span>
+                <span className="pr-tile-label">{label}</span>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      {props.pendingAnalyses > 0 && (
-        <p className="an-meta pr-pending">
-          Analyse de {props.pendingAnalyses} partie{props.pendingAnalyses > 1 ? 's' : ''} en cours : compétences et erreurs se
-          mettent à jour…
-        </p>
-      )}
+        </section>
 
-      <div className="pr-grid">
-        <section className="an-card pr-week">
-          <h2>Activité de la semaine</h2>
-          {progress ? (
+        {progress && (
+          <section className="an-card pr-week">
+            <h2>Cette semaine</h2>
             <div className="pr-bars">
               {progress.days.map((d) => (
                 <div key={d.day} className="pr-bar">
-                  <span className="pr-bar-v">{d.xp}</span>
-                  <div className="pr-bar-fill" style={{ height: `${Math.max(4, Math.round((d.xp / maxDay) * 140))}px` }} />
+                  <span className="pr-bar-v">{d.xp > 0 ? d.xp : ''}</span>
+                  <div className="pr-bar-fill" style={{ height: `${Math.max(4, Math.round((d.xp / maxDay) * 120))}px` }} />
                   <span className="pr-bar-d">{dayLabel(d.day)}</span>
                 </div>
               ))}
             </div>
-          ) : (
-            <p className="an-empty">Disponible une fois ton compte créé (Profil).</p>
-          )}
-          <span className="an-meta">XP gagnés par jour</span>
-        </section>
+            <span className="an-meta">XP gagnés par jour · {xpText(week)} XP cette semaine</span>
+          </section>
+        )}
+      </div>
 
-        <section className="an-card pr-skills">
-          <h2>Compétences</h2>
-          <SkillsRadar values={sk.values} />
-          <span className="an-meta">
-            {sk.values
-              ? `Sur tes ${sk.moves} derniers coups analysés.`
-              : `Il faut au moins 10 coups analysés (${sk.moves} pour l’instant).`}
-          </span>
-          {sk.values && (
-            <ul className="pr-skill-help">
-              {(Object.keys(SKILL_LABELS) as SkillId[]).map((id) => (
-                <li key={id}>
-                  <b>{SKILL_LABELS[id]}</b> : % de {SKILL_HELP[id]}
-                </li>
-              ))}
-            </ul>
+      <div className="pr-bottom">
+        <section className="an-card pr-games">
+          <h2>Mes dernières parties</h2>
+          <div className="an-rows">
+            {shown.map((g) => {
+              const r = resultLabel(g);
+              return (
+                <div key={g.id} className="game-row">
+                  <span className="game-date">{new Date(g.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>
+                  <span className="game-level">{opponentLabel(g)}</span>
+                  <span className={`pill tone-${r.tone}`}>{r.text}</span>
+                  <span className="game-detail">{gameDetail(g)}</span>
+                  <button type="button" className="link-btn" onClick={() => props.onAnalyze(g.id)}>
+                    Bilan
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {list.length > RECENT && (
+            <button type="button" className="chip-btn" onClick={() => setAll(!all)}>
+              {all ? 'Voir moins' : `Voir toutes mes parties (${list.length})`}
+            </button>
           )}
         </section>
 
         <section className="an-card pr-errors">
-          <h2>Erreurs fréquentes</h2>
-          {errors.length === 0 ? (
-            <p className="an-empty">Aucune erreur relevée pour l’instant dans tes parties analysées.</p>
+          <h2>Ce qui te coûte des pions</h2>
+          {costly.list.length === 0 ? (
+            <p className="an-empty">
+              {props.pendingAnalyses > 0
+                ? `Analyse de ${props.pendingAnalyses} partie${props.pendingAnalyses > 1 ? 's' : ''} en cours : tes erreurs apparaîtront ici.`
+                : 'Aucune erreur relevée pour l’instant dans tes parties analysées. Continue comme ça !'}
+            </p>
           ) : (
-            errors.map((e) => (
-              <div key={e.id} className="pr-error">
-                <span>{e.label}</span>
-                <span className="pr-count">{e.count}</span>
+            <>
+              <div className="cost-list">
+                {costly.list.map((e) => (
+                  <div key={e.id} className="cost-row">
+                    <span>{ERROR_LABELS[e.id]}</span>
+                    <b>{e.count}</b>
+                    <div className="cost-bar">
+                      <div style={{ width: `${(100 * e.count) / maxError}%` }} />
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))
-          )}
-          <span className="pr-tile-label">Exercices conseillés</span>
-          <div className="pr-advice">
-            {advice.map((id) => (
-              <button key={id} type="button" className="gold-btn" onClick={() => props.onOpenCategory(id)}>
-                {CATEGORY_BY_ID[id].title}
+              <button type="button" className="gold-btn" onClick={() => props.onTrain(ADVICE[costly.list[0].id])}>
+                S’entraîner sur le point n° 1
               </button>
-            ))}
-          </div>
+            </>
+          )}
         </section>
       </div>
     </div>
