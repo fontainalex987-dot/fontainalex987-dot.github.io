@@ -172,22 +172,34 @@ function CoachStatus({ view }: { view: CoachView }) {
   );
 }
 
-const FEEDBACK_TONE = { good: 'win', ok: 'tip', review: 'loss', neutral: 'wait' } as const;
+/** Met en valeur un coup dans une phrase (« 22x31 » en rouge). */
+function withHighlight(text: string, highlight?: string): ReactNode {
+  if (!highlight || !text.includes(highlight)) return text;
+  const parts = text.split(highlight);
+  return parts.flatMap((part, i) => (i === 0 ? [part] : [<strong key={i} className="verdict-move-hl">{highlight}</strong>, part]));
+}
 
-/** Retour du coach sur le dernier coup du joueur (partie coachée). */
+/** Retour du coach sur le dernier coup du joueur (partie coachée) : verdict, phrase, pourquoi. */
 function CoachFeedback({ feedback, compact = false }: { feedback: CoachFeedbackView; compact?: boolean }) {
   return (
-    <div className={`coach-box coach-feedback fb-${feedback.tone} ${compact ? 'compact' : ''}`} aria-live="polite">
-      <span className={`coach-title tone-${FEEDBACK_TONE[feedback.tone]}`}>
-        <Icon name={feedback.tone === 'review' ? 'alert' : feedback.tone === 'neutral' ? 'hourglass' : 'check'} size={18} strokeWidth={2.2} circle={feedback.tone === 'good'} />
-        {feedback.title}
-      </span>
+    <div className={`coach-verdict v-${feedback.tone} ${compact ? 'compact' : ''}`} aria-live="polite">
+      {feedback.label && (
+        <span className="verdict-label">
+          <span className="verdict-dot" aria-hidden="true" />
+          {feedback.label}
+          {feedback.played && <span className="verdict-played">· {feedback.played}</span>}
+        </span>
+      )}
+      <strong className="verdict-title">{feedback.title}</strong>
       {feedback.lines.map((line, i) => (
-        <p key={i}>{line}</p>
+        <p key={i}>{withHighlight(line, feedback.highlight)}</p>
       ))}
     </div>
   );
 }
+
+/** Les trois questions à se poser avant chaque coup (méthode du coach). */
+export const BEFORE_MOVE_QUESTIONS = ['Que peut prendre l’adversaire ?', 'Ai-je une prise obligatoire ?', 'Et après sa réponse ?'];
 
 function CoachHeading({ small = false }: { small?: boolean }) {
   return (
@@ -201,29 +213,58 @@ function CoachHeading({ small = false }: { small?: boolean }) {
 }
 
 /** Panneau coach à gauche du plateau (PC). */
-export function CoachPanel({ view, onAnalyze }: { view: CoachView; onAnalyze?: () => void }) {
+export function CoachPanel({ view, actions, coached }: { view: CoachView; actions: GameActions; coached: boolean }) {
   return (
     <section className="glass coach-panel">
       <CoachHeading />
       {view.feedback && <CoachFeedback feedback={view.feedback} />}
       <CoachStatus view={view} />
-      <div className="coach-box">
-        <span className="coach-title tone-tip">
-          <Icon name="bulb" size={18} strokeWidth={2} />
-          Conseil
-        </span>
-        <p>{view.tip}</p>
+      <HoldActions actions={actions} />
+      {view.hint && (
+        <div className="coach-box">
+          <span className="coach-title tone-tip">
+            <Icon name="bulb" size={18} strokeWidth={2} />
+            Indice
+          </span>
+          <p>{view.hint}</p>
+        </div>
+      )}
+      <div className="coach-box before-move">
+        <span className="before-move-title">Avant chaque coup</span>
+        <ol>
+          {BEFORE_MOVE_QUESTIONS.map((q) => (
+            <li key={q}>{q}</li>
+          ))}
+        </ol>
       </div>
-      <button
-        type="button"
-        className="gold-btn"
-        onClick={onAnalyze}
-        disabled={!onAnalyze}
-        title={onAnalyze ? undefined : 'Disponible à la fin de la partie'}
-      >
-        <Icon name="progress" size={18} strokeWidth={2} />
-        Analyse complète
-      </button>
+      <div className="coach-panel-actions">
+        {coached && (
+          <button type="button" className="gold-btn" onClick={actions.onHint} disabled={!actions.canHint} title="Montre une case à surveiller, pas le coup">
+            Indice · {actions.hintsLeft}
+          </button>
+        )}
+        <button type="button" className="gold-btn" onClick={actions.onUndo} disabled={!actions.canUndo} aria-keyshortcuts="Control+Z">
+          Annuler
+        </button>
+      </div>
+      {actions.onAnalyze && (
+        <button type="button" className="start-btn" onClick={actions.onAnalyze}>
+          <Icon name="progress" size={18} strokeWidth={2} />
+          Analyse complète
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** Aide permanente sous le panneau coach (PC). */
+export function PlayHelp({ gold }: { gold: boolean }) {
+  return (
+    <section className="glass play-help">
+      <p>
+        <strong>Pour jouer :</strong> touche un de tes pions {gold ? 'dorés' : 'noirs'}, puis la case où il va. Les losanges
+        dorés montrent où il peut aller.
+      </p>
     </section>
   );
 }
@@ -238,6 +279,23 @@ export interface GameActions {
   onHint: () => void;
   /** Analyse après partie (seulement quand la partie est terminée). */
   onAnalyze?: () => void;
+  /** L'ordinateur attend (le coup du joueur laisse une prise) : le laisser jouer. */
+  onRelease?: () => void;
+}
+
+/** L'ordinateur attend : reprendre son coup ou le laisser jouer. */
+function HoldActions({ actions, compact = false }: { actions: GameActions; compact?: boolean }) {
+  if (!actions.onRelease) return null;
+  return (
+    <div className={compact ? 'coach-actions' : 'coach-panel-actions hold-actions'}>
+      <button type="button" className="start-btn" onClick={actions.onUndo}>
+        Reprendre
+      </button>
+      <button type="button" className="gold-btn" onClick={actions.onRelease}>
+        Laisser jouer
+      </button>
+    </div>
+  );
 }
 
 /** Carte du coach sous le plateau (mobile) : message + Indice / Annuler / Abandon. */
@@ -249,7 +307,8 @@ export function CoachCard({ view, actions }: { view: CoachView; actions: GameAct
         <strong className={`tone-${view.tone}`}>{view.title}.</strong> {view.text}
       </p>
       {view.feedback && <CoachFeedback feedback={view.feedback} compact />}
-      <p className="coach-tip">{view.tip}</p>
+      <HoldActions actions={actions} compact />
+      {!actions.onRelease && <p className="coach-tip">{view.hint ?? view.tip}</p>}
       <div className="coach-actions">
         <button type="button" className="gold-btn" onClick={actions.onHint} disabled={!actions.canHint}>
           <Icon name="bulb" size={18} strokeWidth={1.9} />
@@ -272,26 +331,6 @@ export function CoachCard({ view, actions }: { view: CoachView; actions: GameAct
         )}
       </div>
     </section>
-  );
-}
-
-/** Barre d'actions sous le plateau (PC). */
-export function ActionBar({ actions }: { actions: GameActions }) {
-  return (
-    <div className="action-bar">
-      <button type="button" onClick={actions.onResign} disabled={!actions.canResign}>
-        <Icon name="flag" color="#E8C676" />
-        Abandonner
-      </button>
-      <button type="button" onClick={actions.onHint} disabled={!actions.canHint}>
-        <Icon name="bulb" color="#E8C676" />
-        Indice ({actions.hintsLeft})
-      </button>
-      <button type="button" onClick={actions.onUndo} disabled={!actions.canUndo} title="Ctrl+Z">
-        <Icon name="undo" color="#E8C676" />
-        Annuler le coup
-      </button>
-    </div>
   );
 }
 
@@ -389,23 +428,48 @@ export function SkillsCard({ skills }: { skills: Skills }) {
   );
 }
 
-export function HistoryCard({ rows, children }: { rows: HistoryRow[]; children?: ReactNode }) {
+export type MoveDot = 'good' | 'check' | 'error' | 'forced';
+
+const DOT_LABELS: Record<MoveDot, string> = { good: 'bon', check: 'à vérifier', error: 'erreur', forced: 'coup forcé' };
+
+/** Liste « Coups » : numéro, coup des Blancs, coup des Noirs, pastille du verdict du coup du joueur. */
+export function HistoryCard({
+  rows,
+  dotOf,
+  legend = false,
+  children,
+}: {
+  rows: HistoryRow[];
+  /** Verdict du coup du joueur dans cette ligne (undefined : pas de pastille). */
+  dotOf?: (row: HistoryRow) => MoveDot | undefined;
+  legend?: boolean;
+  children?: ReactNode;
+}) {
   return (
     <section className="glass history-card">
-      <h2>Coups joués</h2>
+      <h2>Coups</h2>
       <div className="history">
         {rows.length === 0 && <p className="empty">Aucun coup joué.</p>}
         <ol>
-          {rows.map((row) => (
-            <li key={row.number}>
-              <span className="n">{row.number}.</span>
-              <span>{row.white ?? '…'}</span>
-              <span>{row.black ?? ''}</span>
-            </li>
-          ))}
+          {rows.map((row) => {
+            const dot = dotOf?.(row);
+            return (
+              <li key={row.number}>
+                <span className="n">{row.number}</span>
+                <span>{row.white ?? '…'}</span>
+                <span>{row.black ?? ''}</span>
+                <span className={`move-dot ${dot ? `d-${dot}` : ''}`} title={dot ? DOT_LABELS[dot] : undefined} />
+              </li>
+            );
+          })}
         </ol>
         {children}
       </div>
+      {legend && (
+        <p className="dot-legend">
+          <span className="move-dot d-good" /> bon <span className="move-dot d-check" /> à vérifier <span className="move-dot d-error" /> erreur
+        </p>
+      )}
     </section>
   );
 }

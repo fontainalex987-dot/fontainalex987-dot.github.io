@@ -56,6 +56,8 @@ export function Board(props: BoardProps) {
 
       let label = `Case ${sq}`;
       if (piece !== 0) label += `, ${piece > 0 ? 'blanc' : 'noir'}${isKing(piece) ? ' (dame)' : ''}`;
+      if (mark === 'danger') label += ', en danger';
+      if (mark === 'threat') label += ', arrivée de la prise adverse';
 
       cells.push(
         <button
@@ -84,6 +86,7 @@ export function Board(props: BoardProps) {
             </span>
           )}
           {targets.has(sq) && <span className="diamond" />}
+          {mark === 'threat' && <span className="diamond threat" aria-hidden="true" />}
         </button>,
       );
     }

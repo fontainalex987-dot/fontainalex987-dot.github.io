@@ -3,11 +3,11 @@ import bouquetSrc from '../assets/fleurs-bouquet.png';
 import flowerSrc from '../assets/fleur-seule.png';
 import { AiClient } from '../ai/client';
 import { LEVELS, type Level } from '../ai/levels';
-import { BLACK, Game, WHITE, countMaterial, moveToString, parseFEN, toFEN, type Side } from '../engine';
+import { BLACK, Game, WHITE, countMaterial, moveToString, parseFEN, toFEN, type Move, type Side } from '../engine';
 import type { GameAnalysis, MoveAnalysis } from '../analysis/analyze';
-import { moveFeedback, type MoveFeedback } from '../analysis/feedback';
+import { dangerMarks, moveFeedback, type MoveFeedback } from '../analysis/feedback';
 import { buildExercises, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
-import { skills as computeSkills, dayKey, dayStreaks } from '../progress/stats';
+import { dayKey, dayStreaks } from '../progress/stats';
 import { levelAdvice } from '../progress/coachPlan';
 import { buildProgram, lastObjective, measures, themesWithExercises } from '../progress/coachProgram';
 import { COACH_NOTE, coachPayload, requestCoach, savedCoach, type CoachResponse } from '../coach/claudeCoach';
@@ -28,18 +28,18 @@ import { AnalysisView, type AnalysisProgress } from './AnalysisView';
 import { Board } from './Board';
 import { coachView } from './coach';
 import {
-  ActionBar,
   Brand,
   CoachCard,
   CoachPanel,
   HistoryCard,
-  LevelCard,
   LevelRing,
+  PlayHelp,
+  PlayerCard,
   Players,
   Rail,
-  SkillsCard,
   TabBar,
   type GameActions,
+  type MoveDot,
   type PlayerInfo,
   type ScreenId,
 } from './components';
@@ -123,6 +123,15 @@ export function App() {
   const coachAiRef = useRef<AiClient | null>(null);
   /** Retour du coach sur un coup du joueur (ply = indice du coup ; fb null pendant l'analyse). */
   const [feedback, setFeedback] = useState<{ ply: number; fb: MoveFeedback | null } | null>(null);
+  /** Verdict du coach pour chaque coup du joueur (liste « Coups »), par indice de demi-coup. */
+  const [verdicts, setVerdicts] = useState<Record<number, MoveDot>>({});
+  /**
+   * Partie coachée : le verdict du dernier coup du joueur, attendu par l'ordinateur avant de répondre.
+   * Si le coup laisse une prise, l'ordinateur garde sa réponse (held) : le joueur voit les cases
+   * rouges et choisit de reprendre son coup ou de le laisser jouer.
+   */
+  const verdictGateRef = useRef<{ ply: number; verdict: Promise<MoveFeedback | null> } | null>(null);
+  const [held, setHeld] = useState<{ move: Move; forced: boolean } | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [analysisState, setAnalysisState] = useState<AnalysisState | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -175,6 +184,9 @@ export function App() {
     setLastChoice(choiceOf(meta));
     coachAiRef.current?.cancelAll();
     setFeedback(null);
+    setVerdicts({});
+    setHeld(null);
+    verdictGateRef.current = null;
     setHintsLeft(HINTS_PER_GAME - meta.hintsUsed);
     setSelection(null);
     setHintSquare(null);
@@ -272,9 +284,16 @@ export function App() {
     let cancelled = false;
     setThinking(true);
     const minDelay = new Promise((r) => setTimeout(r, 350)); // laisse le temps de voir le coup précédent
-    Promise.all([aiRef.current.think(view.position, settings.level), minDelay])
-      .then(([result]) => {
+    const gate = verdictGateRef.current;
+    const verdict = gate && gate.ply === game.history.length - 1 ? gate.verdict : Promise.resolve(null);
+    Promise.all([aiRef.current.think(view.position, settings.level), minDelay, verdict])
+      .then(([result, , fb]) => {
         if (cancelled || !result) return;
+        verdictGateRef.current = null;
+        if (fb?.danger && (fb.kind === 'check' || fb.kind === 'error')) {
+          setHeld({ move: result.move, forced: result.forced });
+          return;
+        }
         game.play(result.move);
         setAiInfo(result.forced ? 'L’ordinateur n’avait qu’un seul coup possible.' : undefined);
         clearTransient();
@@ -304,15 +323,25 @@ export function App() {
           const fen = toFEN(view.position);
           const text = moveToString(result.move, view.legal);
           setFeedback({ ply, fb: null });
-          coachAiRef.current
+          setVerdicts((v) => {
+            const { [ply]: _old, ...rest } = v;
+            return rest;
+          });
+          const verdict = coachAiRef.current
             .judge(fen, text, 900)
             .then((facts) => {
-              if (facts) setFeedback((cur) => (cur && cur.ply === ply ? { ply, fb: moveFeedback(facts) } : cur));
+              if (!facts) return null;
+              const fb = moveFeedback(facts);
+              setFeedback((cur) => (cur && cur.ply === ply ? { ply, fb } : cur));
+              setVerdicts((v) => ({ ...v, [ply]: fb.kind }));
+              return fb;
             })
             .catch((err: unknown) => {
               console.warn('Retour du coach impossible', err);
               setFeedback((cur) => (cur && cur.ply === ply ? null : cur));
+              return null;
             });
+          verdictGateRef.current = { ply, verdict };
         }
         game.play(result.move);
         clearTransient();
@@ -328,6 +357,8 @@ export function App() {
   const undo = useCallback(() => {
     aiRef.current?.cancelAll();
     hintAiRef.current?.cancelAll();
+    setHeld(null);
+    verdictGateRef.current = null;
     setHintLoading(false);
     if (game.cancelResignation()) {
       clearTransient();
@@ -347,6 +378,16 @@ export function App() {
     setOverlayDismissed(false);
     refresh();
   }, [game, settings]);
+
+  /** L'ordinateur joue la réponse qu'il gardait (le joueur garde son coup). */
+  const release = useCallback(() => {
+    if (!held) return;
+    setHeld(null);
+    game.play(held.move);
+    setAiInfo(held.forced ? 'L’ordinateur n’avait qu’un seul coup possible.' : undefined);
+    clearTransient();
+    refresh();
+  }, [game, held]);
 
   const resign = useCallback(() => {
     if (over || !window.confirm('Abandonner la partie ?')) return;
@@ -395,6 +436,9 @@ export function App() {
     gameRef.current = from ? new Game(parseFEN(from.fen)) : new Game();
     coachAiRef.current?.cancelAll();
     setFeedback(null);
+    setVerdicts({});
+    setHeld(null);
+    verdictGateRef.current = null;
     setScreen('play');
     setAnalysisOpen(false);
     setLastChoice(choice);
@@ -492,7 +536,6 @@ export function App() {
   const games = useMemo(() => store.list(), [dataVersion, version, analysisState]);
   const results = useMemo(() => exerciseStore.all(), [dataVersion]);
   const exercises = useMemo(() => buildExercises(games), [games]);
-  const skillValues = useMemo(() => computeSkills(games), [games]);
   const level = cloud.state.progress ? levelInfo(cloud.state.progress.xp) : null;
   const exerciseDays = useMemo(
     () => [...results.values()].filter((r) => r.solvedAt).map((r) => dayKey(r.solvedAt!)),
@@ -709,6 +752,29 @@ export function App() {
     hintSquare,
     plies: view.history.length,
   });
+  // Plateau : pièce en danger (cercle rouge) et arrivée de la prise adverse (losange rouge).
+  const danger = settings.coached && settings.mode === 'ai' ? dangerMarks(shownFeedback?.fb?.danger, view.position.board, settings.humanSide) : null;
+  const dangerSquares = new Map<number, string>();
+  danger?.pieces.forEach((sq) => dangerSquares.set(sq, 'danger'));
+  if (danger?.landing) dangerSquares.set(danger.landing, 'threat');
+  const dotOf = (row: { whitePly?: number; blackPly?: number }): MoveDot | undefined => {
+    if (settings.mode !== 'ai' || !settings.coached) return undefined;
+    const ply = settings.humanSide === WHITE ? row.whitePly : row.blackPly;
+    return ply !== undefined && ply < view.history.length ? verdicts[ply] : undefined;
+  };
+  const moveNumber = Math.floor(view.history.length / 2) + 1;
+  const gameTitle = settings.mode === 'ai' ? `Partie contre ${LEVELS[settings.level].label}` : 'Partie à deux';
+  const gameSub = over
+    ? 'Partie terminée'
+    : settings.mode === 'pvp'
+      ? `Coup n° ${moveNumber}`
+      : `Coup n° ${moveNumber} · ${settings.coached ? 'le coach regarde chaque coup' : 'partie libre, bilan à la fin'}`;
+
+  if (held) {
+    coach.tone = 'wait';
+    coach.title = 'L’ordinateur attend';
+    coach.text = 'Regarde les cases rouges. Tu peux reprendre ton coup, ou le garder et laisser l’ordinateur jouer.';
+  }
   if (hintLoading && !thinking) {
     coach.title = 'Je cherche un indice…';
     coach.text = 'Un instant.';
@@ -745,6 +811,7 @@ export function App() {
     onResign: resign,
     onHint: hint,
     onAnalyze: over && view.history.length > 0 && metaRef.current ? openAnalysis : undefined,
+    ...(held ? { onRelease: release } : {}),
   };
 
   const overlay =
@@ -879,9 +946,9 @@ export function App() {
         <img className="bouquet right" src={bouquetSrc} alt="" />
         {page ?? (
           <>
-            <header className="topbar">
-              <Brand />
-              <Players left={left} right={right} />
+            <header className="game-head">
+              <h1 className="game-title">{gameTitle}</h1>
+              <span className="game-sub">{gameSub}</span>
               <button type="button" className="chip-btn" onClick={openNewGame}>
                 <Icon name="plus" size={18} color="#E8C676" />
                 Nouvelle partie
@@ -903,7 +970,8 @@ export function App() {
 
             <div className="play">
               <aside className="coach-col">
-                <CoachPanel view={coach} onAnalyze={actions.onAnalyze} />
+                <CoachPanel view={coach} actions={actions} coached={settings.coached && settings.mode === 'ai'} />
+                <PlayHelp gold={settings.mode === 'pvp' ? view.position.turn === WHITE : settings.humanSide === WHITE} />
               </aside>
 
               <section className="board-col">
@@ -920,17 +988,22 @@ export function App() {
                   disabled={over || aiTurn}
                   onSquareClick={onSquareClick}
                   overlay={overlay}
+                  marks={dangerSquares}
                 />
-                <ActionBar actions={actions} />
               </section>
 
               <aside className="right-col">
-                <LevelCard level={level} signedIn={cloud.state.email !== null} />
-                <SkillsCard skills={skillValues} />
-                <HistoryCard rows={historyRows(view.history)}>
+                <PlayerCard player={right} />
+                <HistoryCard rows={historyRows(view.history)} dotOf={dotOf} legend={settings.mode === 'ai' && settings.coached}>
                   {aiInfo && settings.mode === 'ai' && <p className="ai-info">{aiInfo}</p>}
                   <div ref={historyEndRef} />
                 </HistoryCard>
+                <div className="right-col-foot">
+                  <PlayerCard player={left} />
+                  <button type="button" className="gold-btn resign-btn" onClick={actions.onResign} disabled={!actions.canResign}>
+                    Abandonner
+                  </button>
+                </div>
               </aside>
             </div>
 

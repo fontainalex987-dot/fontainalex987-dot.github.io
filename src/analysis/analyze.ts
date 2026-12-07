@@ -17,6 +17,7 @@ import {
   type Position,
   type Side,
 } from '../engine';
+import { CHECK_LOSS, ERROR_LOSS, GOOD_LOSS } from './thresholds';
 
 /**
  * Analyse après partie : pour chaque coup du joueur, le moteur compare le coup joué au meilleur
@@ -24,22 +25,17 @@ import {
  * Les scores sont en centièmes de pion (pion = 100), du point de vue du camp qui joue.
  */
 
-/**
- * En dessous de cette perte, le coup est « juste ».
- * Mesuré (tests/randomPlayer.test.ts) : un joueur fort reste quasiment toujours sous 8 centièmes
- * du meilleur coup, alors qu'un joueur qui joue au hasard n'y est qu'une fois sur trois. L'ancien
- * seuil (30) comptait 75 % des coups joués au hasard comme « justes ».
- */
-export const GOOD_LOSS = 5;
+// Seuils : voir src/analysis/thresholds.ts (seul endroit où les régler).
+export { GOOD_LOSS } from './thresholds';
 /**
  * En dessous de cette perte, le coup est « correct » : il n'est pas compté comme juste, mais ce
  * n'est pas une erreur (pas de reproche ; on peut le féliciter d'avoir évité une prise).
  */
-export const OK_LOSS = 30;
+export const OK_LOSS = CHECK_LOSS;
 /** Version des règles de jugement : une analyse plus ancienne est rejugée à la lecture. */
 export const ANALYSIS_RULES = 2;
 /** À partir de cette perte (≈ un pion), le coup est « instinctif » : il figure dans « À revoir ». */
-export const INSTINCTIVE_LOSS = 80;
+export const INSTINCTIVE_LOSS = ERROR_LOSS;
 /** Valeur plafond d'un gain ou d'une perte forcés (évite des écarts démesurés). */
 export const DECISIVE = 3000;
 const WIN_THRESHOLD = WIN_SCORE - 10_000;

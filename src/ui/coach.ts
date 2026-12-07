@@ -1,4 +1,4 @@
-import { captureExplanation, type MoveFeedback } from '../analysis/feedback';
+import { VERDICT_LABELS, captureExplanation, type MoveFeedback } from '../analysis/feedback';
 import { WHITE, type GameStatus, type Move, type PlayedMove, type Side } from '../engine';
 import { DRAW_LABELS, sideName } from './labels';
 import { candidates, type Selection } from './selection';
@@ -33,9 +33,16 @@ export type CoachTone = 'turn' | 'wait' | 'win' | 'loss' | 'draw';
 
 /** Retour affiché sur le dernier coup du joueur. */
 export interface CoachFeedbackView {
-  tone: 'good' | 'ok' | 'review' | 'neutral';
+  /** good : vert ; check : à vérifier (orange) ; error : rouge ; neutral : coup forcé ou analyse en cours. */
+  tone: 'good' | 'check' | 'error' | 'neutral';
+  /** « Bon », « À vérifier », « Erreur »… (vide pendant l'analyse). */
+  label: string;
+  /** Coup jugé (« 27-22 »). */
+  played?: string;
   title: string;
   lines: string[];
+  /** Coup à mettre en valeur dans les phrases (la prise adverse, en rouge). */
+  highlight?: string;
 }
 
 export interface CoachView {
@@ -43,20 +50,24 @@ export interface CoachView {
   title: string;
   text: string;
   tip: string;
+  /** Texte de l'indice en cours (case à surveiller), s'il y en a un. */
+  hint?: string;
   feedback?: CoachFeedbackView;
 }
 
 /** Bloc « Ton dernier coup » à partir du retour du moteur. */
 export function feedbackView(feedback: MoveFeedback | null | undefined, pending: boolean): CoachFeedbackView | undefined {
-  if (pending && !feedback) return { tone: 'neutral', title: 'J’analyse ton coup…', lines: [] };
+  if (pending && !feedback) return { tone: 'neutral', label: '', title: 'J’analyse ton coup…', lines: [] };
   if (!feedback) return undefined;
   const lines = [feedback.reason];
-  if (feedback.best) lines.push(`Meilleur coup : ${feedback.best}.`);
   if (feedback.watch) lines.push(feedback.watch);
   return {
     tone: feedback.kind === 'forced' ? 'neutral' : feedback.kind,
-    title: `${feedback.title} (${feedback.played})`,
+    label: VERDICT_LABELS[feedback.kind],
+    played: feedback.played,
+    title: feedback.title,
     lines,
+    ...(feedback.danger ? { highlight: feedback.danger.reply } : {}),
   };
 }
 
@@ -93,6 +104,7 @@ export function selectionText(legal: readonly Move[], sel: Selection): string {
 
 export function coachView(input: CoachInput): CoachView {
   const view = baseView(input);
+  if (input.hintSquare !== null) view.hint = hintText(input.hintSquare);
   if (input.coached && input.mode === 'ai') {
     const fb = feedbackView(input.feedback, Boolean(input.feedbackPending));
     if (fb) view.feedback = fb;
@@ -145,14 +157,20 @@ function baseView(input: CoachInput): CoachView {
         ? captureExplanation(input.lastMove.notation, taken, input.feedback ?? null)
         : `L’ordinateur a joué ${input.lastMove.notation}. Choisis une pièce.`;
   }
+  else if (input.plies < 2) text = START_HELP;
   else text = 'Choisis une pièce à jouer.';
   return { tone: 'turn', title, text, tip };
 }
 
+/** Aide affichée en début de partie. */
+export const START_HELP = 'Touche un de tes pions, puis la case où il va.';
+
+export function hintText(square: number): string {
+  return `Indice : regarde la pièce en ${square}. Que se passe-t-il si elle bouge ?`;
+}
+
 function tipFor(input: CoachInput): string {
-  if (input.hintSquare !== null) {
-    return `Indice : regarde la pièce en ${input.hintSquare}. Que se passe-t-il si elle bouge ?`;
-  }
+  if (input.hintSquare !== null) return hintText(input.hintSquare);
   if (input.status.kind === 'ongoing' && !input.thinking && input.selection) {
     const cands = candidates(input.legal, input.selection);
     const dests = [...new Set(cands.map((m) => m.to))];
