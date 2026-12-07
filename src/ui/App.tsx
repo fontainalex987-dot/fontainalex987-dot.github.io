@@ -29,7 +29,10 @@ import { rankOf, strengthOf, themeScores, trophiesOf, weakestTheme } from '../pr
 import { ExerciseView } from './ExerciseView';
 import { PrefsContext } from './prefs';
 import { RulesView } from './RulesView';
-import { WelcomeView, type WelcomeStart } from './WelcomeView';
+import { Initiation } from './Initiation';
+
+/** Où l'on atterrit après l'initiation. */
+type WelcomeStart = 'rules' | 'play' | 'home';
 import type { SyncResult } from '../storage/sync';
 import { AccountDialog } from './AccountDialog';
 import { AnalysisView, type AnalysisProgress } from './AnalysisView';
@@ -164,6 +167,8 @@ export function App() {
   const [examChapter, setExamChapter] = useState<number | null>(null);
   const [reviewTick, bumpReview] = useReducer((n: number) => n + 1, 0);
   const [invited, setInvited] = useState(false);
+  /** Initiation rejouée depuis Moi. */
+  const [replayInitiation, setReplayInitiation] = useState(false);
   /** Ce qui s'est passé pendant la séance d'exercices en cours (pour les fleurs et la révision). */
   const sessionLog = useRef({ answered: new Set<string>(), solved: false });
   const [session, setSession] = useState<ExerciseSession | null>(null);
@@ -1098,6 +1103,16 @@ export function App() {
       ),
     },
     {
+      id: 'initiation',
+      title: 'Revoir l’initiation',
+      sub: 'Les trois petits moments du premier lancement.',
+      control: (
+        <button type="button" className={c('btn ghost')} style={{ height: 40, padding: '0 14px' }} onClick={() => setReplayInitiation(true)}>
+          Revoir
+        </button>
+      ),
+    },
+    {
       id: 'export',
       title: 'Exporter mes parties',
       sub: games.some((g) => g.moves.length > 0) ? 'Un fichier avec toutes tes parties.' : 'Disponible après ta première partie.',
@@ -1397,7 +1412,8 @@ export function App() {
       >
         {tabContent}
       </Shell>
-      {!profile && <WelcomeView onDone={finishWelcome} onAccount={() => setAccountOpen(true)} />}
+      {!profile && <Initiation onDone={finishWelcome} onAccount={() => setAccountOpen(true)} />}
+      {profile && replayInitiation && <Initiation replay initialName={profile.name} onDone={() => setReplayInitiation(false)} onClose={() => setReplayInitiation(false)} />}
       {accountOpen && (
         <AccountDialog cloud={cloud} playerName={profile?.name ?? null} onRename={renamePlayer} onClose={() => setAccountOpen(false)} />
       )}

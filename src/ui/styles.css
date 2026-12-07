@@ -3953,3 +3953,221 @@ button.path-step:hover {
     display: none;
   }
 }
+
+/* ===== Initiation (premier lancement) ===== */
+.init {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 14px 20px;
+  overflow-y: auto;
+  background: radial-gradient(ellipse at 50% 35%, #3a0c18 0, #1a050c 55%, #0e0307 100%);
+}
+.init-gate {
+  justify-content: center;
+}
+.init-gate-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 15px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+.init-breathe {
+  animation: init-breathe 3.2s ease-in-out infinite;
+}
+@keyframes init-breathe {
+  0%,
+  100% {
+    transform: scale(0.92);
+    filter: drop-shadow(0 0 8px rgba(224, 46, 72, 0.3));
+  }
+  50% {
+    transform: scale(1.04);
+    filter: drop-shadow(0 0 28px rgba(224, 46, 72, 0.6));
+  }
+}
+.init-account {
+  position: absolute;
+  bottom: 24px;
+}
+.init-top {
+  width: min(720px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.init-steps {
+  display: flex;
+  gap: 6px;
+  margin: 0 auto;
+}
+.init-steps i {
+  width: 30px;
+  height: 7px;
+  border-radius: 4px;
+  background: #3a1620;
+  transition: background 0.4s;
+}
+.init-steps i.on {
+  background: linear-gradient(90deg, #b8893a, #f0d58e);
+}
+.init-top .chip-btn {
+  margin-left: auto;
+}
+.init-title {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+  pointer-events: none;
+}
+.init-bloom {
+  animation: init-bloom 1.6s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes init-bloom {
+  from {
+    transform: scale(0) rotate(-120deg);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08) rotate(0);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1) rotate(8deg);
+    opacity: 1;
+  }
+}
+.init-title h1 {
+  margin: 0;
+  font-size: clamp(26px, 7.5vw, 64px);
+  letter-spacing: 0.12em;
+}
+.init-title h1 span {
+  display: inline-block;
+  opacity: 0;
+  background: linear-gradient(100deg, #b8893a 20%, #fff4c8 45%, #f0d58e 55%, #b8893a 80%);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: init-letter 0.65s ease-out forwards, init-shine 1.6s ease-in-out 0.9s;
+  animation-delay: inherit;
+}
+@keyframes init-letter {
+  from {
+    opacity: 0;
+    filter: blur(14px);
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+  }
+}
+@keyframes init-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.init-title p {
+  margin: 0;
+  font-size: 17px;
+  color: var(--text-2);
+  opacity: 0;
+  animation: init-fade 0.8s ease 1.4s forwards;
+}
+@keyframes init-fade {
+  to {
+    opacity: 1;
+  }
+}
+.init-board {
+  --board: min(520px, calc(100vh - 300px), calc(100vw - 40px));
+  opacity: 0;
+  transform: scale(0.94);
+  transition: opacity 0.7s ease-out, transform 0.7s ease-out;
+}
+.init-board.on {
+  opacity: 1;
+  transform: none;
+}
+.init-coach {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 20px;
+}
+.init-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.init-coach h2 {
+  margin: 0;
+  font: 700 21px/1.2 Cinzel, Georgia, serif;
+  color: #f3dda6;
+}
+.init-coach p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.init-coach p b {
+  color: var(--gold-3);
+}
+.init-name {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.init-name input {
+  height: 52px;
+  border: 1.5px solid var(--gold-line);
+  border-radius: 14px;
+  background: rgba(20, 4, 10, 0.7);
+  color: var(--text);
+  font: 500 18px Inter, sans-serif;
+  padding: 0 16px;
+  text-align: center;
+}
+.init-note {
+  font-size: 12.5px;
+  color: var(--text-2);
+  text-align: center;
+}
+@media (max-width: 700px) {
+  .init {
+    padding-top: 10px;
+  }
+  .init-board {
+    --board: min(calc(100vw - 28px), calc(100vh - 330px));
+  }
+}
