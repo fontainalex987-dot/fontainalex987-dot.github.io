@@ -41,9 +41,9 @@ const TITLES = ['Donne pour mieux prendre', 'La grande rafle', 'Un pion pour deu
 
 /**
  * Positions écartées par le moteur de l'appli (tests/challenges-verify.test.ts) : leur meilleur coup n'a pas au moins
- * un pion d'avance sur le suivant (défi 7 : 0,9 pion ; défi 14 : 0,1 pion). Elles ne sont jamais proposées.
+ * un pion d'avance sur le suivant (défi 7 : 0,9 pion ; défi 8 : écart instable, 0,94 à 0,97 pion selon la profondeur ; défi 14 : 0,1 pion). Elles ne sont jamais proposées.
  */
-const REJECTED = new Set([7, 14]);
+const REJECTED = new Set([7, 8, 14]);
 
 export const CHALLENGES: Challenge[] = (verified as unknown as Raw[])
   .map((r, i) => ({ r, n: i + 1 }))

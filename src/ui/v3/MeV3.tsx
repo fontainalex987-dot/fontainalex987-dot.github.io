@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { FriendsCard, type FriendsCardProps } from './FriendsCard';
 import { Avatar, Flame, Hib, Icon, Medal, Star, c } from './kit';
 
 export interface RankCriterion {
@@ -64,7 +65,7 @@ export interface MeV3Props {
   trophies: Trophy[];
   settings: SettingRow[];
   /** Carte « amis » : invitation. */
-  invite: { url: string; copied: boolean; onCopy: () => void };
+  friends: Omit<FriendsCardProps, 'compact'>;
   mobile: boolean;
 }
 
@@ -310,16 +311,9 @@ export function MeV3(p: MeV3Props) {
 
       {show('settings') && (
         <>
-          <section className={c('card glass stack')} style={{ gap: 10, marginTop: 28 }}>
-            <h3 className={c('t cz')}>Tes amis</h3>
-            <p className={c('s')}>Chacun joue sur son téléphone avec son compte et sa progression. Le classement compte les fleurs de la semaine, pas la force.</p>
-            <div className={c('row')} style={{ gap: 10 }}>
-              <input className={c('inp')} style={{ height: 46, textAlign: 'left', fontSize: 15, flex: 1, minWidth: 0 }} readOnly value={p.invite.url} aria-label="Adresse de l’application" onFocus={(e) => e.currentTarget.select()} />
-              <button type="button" className={c('btn ghost')} style={{ height: 46 }} onClick={p.invite.onCopy}>
-                {p.invite.copied ? 'Lien copié' : 'Copier le lien'}
-              </button>
-            </div>
-          </section>
+          <div style={{ marginTop: 28 }}>
+            <FriendsCard {...p.friends} />
+          </div>
 
           <section className={c('card glass')} style={{ marginTop: 18 }}>
             <h3 className={c('t cz')} style={{ marginBottom: 6 }}>

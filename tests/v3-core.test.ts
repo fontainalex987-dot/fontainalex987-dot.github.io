@@ -97,7 +97,7 @@ describe('force et trophées', () => {
 
 describe('défis vérifiés', () => {
   it('chaque défi est une position légale où les Blancs ont des coups ; le premier coup de la solution est légal', () => {
-    expect(CHALLENGES).toHaveLength(16);
+    expect(CHALLENGES).toHaveLength(15);
     for (const ch of CHALLENGES) {
       const pos = parseFEN(ch.fen);
       const legal = generateMoves(pos);

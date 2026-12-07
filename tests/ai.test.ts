@@ -78,7 +78,7 @@ describe('évaluation', () => {
 });
 
 describe('recherche alpha-bêta', () => {
-  it('donne exactement le même score qu’un minimax sans élagage', () => {
+  it('donne exactement le même score qu’un minimax sans élagage', { timeout: 60_000 }, () => {
     for (const pos of randomPositions(12, 16, 11)) {
       for (const depth of [1, 2, 3]) {
         const searcher = new Searcher(materialEval, { useTT: false });

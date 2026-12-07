@@ -141,3 +141,100 @@ export function frenchAuthError(err: unknown): string {
   if (m.includes('failed to fetch') || m.includes('network')) return 'Pas de connexion à Internet.';
   return msg;
 }
+
+// ---------- Progression V3 calculée par le serveur (Fleurs, Étoiles, Rang) et amis ----------
+// Le navigateur n'écrit jamais un compteur : il signale « leçon terminée », « épreuve », « mission faite » à des
+// fonctions SQL qui valident les valeurs et posent les dates, puis il relit les compteurs calculés par le serveur.
+
+const localTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris';
+
+export interface ServerCounters {
+  fleurs: number;
+  weekFlowers: number;
+  streak: number;
+  lessons: number;
+  stars: number;
+  /** Chapitres dont l'épreuve est réussie. */
+  exams: number[];
+  rankIndex: number;
+  wins: { facile: number; moyenLast3: number; difficileLast3: number; difficileLast4: number };
+}
+
+export async function fetchCounters(sb: SupabaseClient): Promise<ServerCounters> {
+  const { data, error } = await sb.rpc('my_counters', { p_tz: localTz() });
+  if (error) throw error;
+  const d = data as Record<string, unknown> & { wins: Record<string, number>; exams: number[] };
+  return {
+    fleurs: Number(d.fleurs) || 0,
+    weekFlowers: Number(d.week_flowers) || 0,
+    streak: Number(d.streak) || 0,
+    lessons: Number(d.lessons) || 0,
+    stars: Number(d.stars) || 0,
+    exams: (d.exams ?? []).map(Number),
+    rankIndex: Number(d.rank_index) || 0,
+    wins: {
+      facile: Number(d.wins.facile) || 0,
+      moyenLast3: Number(d.wins.moyen_last3) || 0,
+      difficileLast3: Number(d.wins.difficile_last3) || 0,
+      difficileLast4: Number(d.wins.difficile_last4) || 0,
+    },
+  };
+}
+
+/** Une ligne du classement entre amis : prénom et fleurs de la semaine. */
+export interface FriendRow {
+  name: string;
+  flowers: number;
+  me: boolean;
+}
+
+export async function fetchFriends(sb: SupabaseClient): Promise<FriendRow[]> {
+  const { data, error } = await sb.rpc('friends_week', { p_tz: localTz() });
+  if (error) throw error;
+  return ((data ?? []) as { name: string; flowers: number; me: boolean }[]).map((r) => ({ name: r.name, flowers: Number(r.flowers) || 0, me: Boolean(r.me) }));
+}
+
+export interface InviteInfo {
+  displayName: string | null;
+  code: string;
+}
+
+/** Crée le profil (prénom affiché aux amis, code d'invitation) s'il n'existe pas encore. */
+export async function ensureProfile(sb: SupabaseClient, name: string | null): Promise<InviteInfo> {
+  const { data, error } = await sb.rpc('ensure_profile', { p_name: name });
+  if (error) throw error;
+  const d = data as { display_name: string | null; invite_code: string };
+  return { displayName: d.display_name, code: d.invite_code };
+}
+
+/** Ajoute un ami avec son code d'invitation ; renvoie son prénom. */
+export async function addFriend(sb: SupabaseClient, code: string): Promise<string> {
+  const { data, error } = await sb.rpc('add_friend', { p_code: code });
+  if (error) throw error;
+  return String(data);
+}
+
+/** Ce que le navigateur signale au serveur (idempotent : on peut le renvoyer sans risque). */
+export type ProgressOp =
+  | { t: 'lesson'; ref: string; stars: number }
+  | { t: 'exam'; chapter: number; score: number; passed: boolean }
+  | { t: 'mission'; mission: 'learn' | 'review' };
+
+export async function runOp(sb: SupabaseClient, op: ProgressOp): Promise<void> {
+  const p_tz = localTz();
+  const { error } =
+    op.t === 'lesson'
+      ? await sb.rpc('record_lesson', { p_ref: op.ref, p_stars: op.stars, p_tz })
+      : op.t === 'exam'
+        ? await sb.rpc('record_exam', { p_chapter: op.chapter, p_score: op.score, p_passed: op.passed, p_tz })
+        : await sb.rpc('complete_mission', { p_mission: op.mission, p_tz });
+  if (error) throw error;
+}
+
+/** Erreur d'ami traduite (codes inconnus, propre code). */
+export function friendError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err);
+  if (msg.includes('Code inconnu')) return 'Ce code ne correspond à personne. Vérifie-le avec ton ami.';
+  if (msg.includes('propre code')) return 'C’est ton propre code : envoie-le à ton ami.';
+  return frenchAuthError(err);
+}

@@ -32,34 +32,60 @@ function recentAt(games: readonly SavedGame[], level: Level, n: number): SavedGa
 }
 
 const wins = (list: readonly SavedGame[]) => list.filter((g) => outcomeOf(g) === 'win').length;
-const exam = (learn: LearnState, chapter: number) => (learn.exams[String(chapter)]?.passed ? 1 : 0);
+
+/** Faits qui décident du rang : épreuves réussies et victoires récentes. Identiques côté serveur (fonction SQL my_counters). */
+export interface RankFacts {
+  /** Chapitres dont l'épreuve est réussie. */
+  exams: readonly number[];
+  winsFacile: number;
+  moyenLast3: number;
+  difficileLast3: number;
+  difficileLast4: number;
+}
+
+export function rankFactsOf(games: readonly SavedGame[], learn: LearnState): RankFacts {
+  return {
+    exams: Object.entries(learn.exams)
+      .filter(([, e]) => e.passed)
+      .map(([k]) => Number(k)),
+    winsFacile: Math.min(1, wins(recentAt(games, 'facile', 50))),
+    moyenLast3: wins(recentAt(games, 'moyen', 3)),
+    difficileLast3: wins(recentAt(games, 'difficile', 3)),
+    difficileLast4: wins(recentAt(games, 'difficile', 4)),
+  };
+}
 
 /** Critères pour passer du rang `from` au suivant (un tableau vide au rang maximal). */
-export function criteriaFor(from: number, games: readonly SavedGame[], learn: LearnState): RankCriterion[] {
+export function criteriaFromFacts(from: number, f: RankFacts): RankCriterion[] {
+  const exam = (n: number) => (f.exams.includes(n) ? 1 : 0);
   switch (from) {
     case 0:
       return [
-        { label: 'réussis l’épreuve du chapitre I', done: exam(learn, 1), need: 1 },
-        { label: 'gagne 1 partie contre Facile', done: Math.min(1, wins(recentAt(games, 'facile', 50))), need: 1 },
+        { label: 'réussis l’épreuve du chapitre I', done: exam(1), need: 1 },
+        { label: 'gagne 1 partie contre Facile', done: Math.min(1, f.winsFacile), need: 1 },
       ];
     case 1:
       return [
-        { label: 'gagne 2 parties sur 3 contre Moyen', done: wins(recentAt(games, 'moyen', 3)), need: 2 },
-        { label: 'réussis l’épreuve du chapitre III', done: exam(learn, 3), need: 1 },
+        { label: 'gagne 2 parties sur 3 contre Moyen', done: f.moyenLast3, need: 2 },
+        { label: 'réussis l’épreuve du chapitre III', done: exam(3), need: 1 },
       ];
     case 2:
       return [
-        { label: 'gagne 2 parties sur 3 contre Difficile', done: wins(recentAt(games, 'difficile', 3)), need: 2 },
-        { label: 'réussis l’épreuve du chapitre V', done: exam(learn, 5), need: 1 },
+        { label: 'gagne 2 parties sur 3 contre Difficile', done: f.difficileLast3, need: 2 },
+        { label: 'réussis l’épreuve du chapitre V', done: exam(5), need: 1 },
       ];
     case 3:
       return [
-        { label: 'gagne 3 parties sur 4 contre Difficile', done: wins(recentAt(games, 'difficile', 4)), need: 3 },
-        { label: 'réussis les épreuves des chapitres VI et VII', done: exam(learn, 6) + exam(learn, 7), need: 2 },
+        { label: 'gagne 3 parties sur 4 contre Difficile', done: f.difficileLast4, need: 3 },
+        { label: 'réussis les épreuves des chapitres VI et VII', done: exam(6) + exam(7), need: 2 },
       ];
     default:
       return [];
   }
+}
+
+export function criteriaFor(from: number, games: readonly SavedGame[], learn: LearnState): RankCriterion[] {
+  return criteriaFromFacts(from, rankFactsOf(games, learn));
 }
 
 export interface RankInfo {
@@ -69,14 +95,19 @@ export interface RankInfo {
   criteria: RankCriterion[];
 }
 
-export function rankOf(games: readonly SavedGame[], learn: LearnState): RankInfo {
+/** Rang atteint : on monte tant que tous les critères du rang courant sont remplis. */
+export function rankFromFacts(f: RankFacts): RankInfo {
   let index = 0;
   while (index < RANK_NAMES.length - 1) {
-    const crit = criteriaFor(index, games, learn);
+    const crit = criteriaFromFacts(index, f);
     if (!crit.every((k) => k.done >= k.need)) break;
     index++;
   }
-  return { names: [...RANK_NAMES], index, criteria: criteriaFor(index, games, learn) };
+  return { names: [...RANK_NAMES], index, criteria: criteriaFromFacts(index, f) };
+}
+
+export function rankOf(games: readonly SavedGame[], learn: LearnState): RankInfo {
+  return rankFromFacts(rankFactsOf(games, learn));
 }
 
 // ---------- Force : courbe calculée sur les résultats ----------

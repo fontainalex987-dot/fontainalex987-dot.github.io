@@ -25,7 +25,7 @@ import { LearnStore, allStatuses, chapterStatus, nextStep, stepsOf, totals as le
 import { challengeAsExercise, challengeOfDay } from '../learn/challenges';
 import { PHASE_LABELS, PHASES } from '../analysis/measures';
 import { ERROR_TYPE_LABELS, progressReport, trendText } from '../progress/report';
-import { rankOf, strengthOf, themeScores, trophiesOf, weakestTheme } from '../progress/counters';
+import { rankFromFacts, rankOf, strengthOf, themeScores, trophiesOf, weakestTheme } from '../progress/counters';
 import { ExerciseView } from './ExerciseView';
 import { PrefsContext } from './prefs';
 import { RulesView } from './RulesView';
@@ -71,6 +71,8 @@ import {
 } from '../storage/games';
 import { clickSquare, movableSquares, pendingCaptures, targetSquares, type Selection } from './selection';
 import { useCloud } from './useCloud';
+import { readInviteFromUrl } from '../storage/pending';
+import type { ProgressOp } from '../storage/cloud';
 
 type Mode = 'ai' | 'pvp';
 
@@ -267,7 +269,26 @@ export function App() {
     [adopt],
   );
 
-  const cloud = useCloud(store, exerciseStore, onPulled, bumpData);
+  const cloud = useCloud(store, exerciseStore, onPulled, bumpData, {
+    name: profile?.name ?? null,
+    backfill: () => {
+      const l = learnStore.get();
+      const ops: ProgressOp[] = [];
+      for (const [ref, v] of Object.entries(l.lessons)) ops.push({ t: 'lesson', ref, stars: v.stars });
+      for (const [ch, e] of Object.entries(l.exams)) ops.push({ t: 'exam', chapter: Number(ch), score: e.best, passed: e.passed });
+      return ops;
+    },
+  });
+  const reportOp = cloud.report;
+
+  // Lien d'invitation d'un ami (?ami=CODE) : on garde le code jusqu'à la connexion et on nettoie l'adresse.
+  useEffect(() => {
+    if (readInviteFromUrl(localStorage, window.location.href)) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('ami');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  }, []);
   const { requestSync } = cloud;
 
   const game = gameRef.current;
@@ -776,12 +797,18 @@ export function App() {
   /** Fin d'une séance : les missions du jardin (Réviser, ou Apprendre pour le défi) font éclore leur fleur. */
   const closeSession = useCallback(() => {
     const kind = session?.kind;
-    if (kind === 'review' && sessionLog.current.answered.size > 0) setGarden(gardenStore.complete('review').garden);
-    if (kind === 'challenge' && sessionLog.current.solved) setGarden(gardenStore.complete('learn').garden);
+    if (kind === 'review' && sessionLog.current.answered.size > 0) {
+      setGarden(gardenStore.complete('review').garden);
+      reportOp({ t: 'mission', mission: 'review' });
+    }
+    if (kind === 'challenge' && sessionLog.current.solved) {
+      setGarden(gardenStore.complete('learn').garden);
+      reportOp({ t: 'mission', mission: 'learn' });
+    }
     bumpReview();
     setLearn(learnStore.get());
     setSession(null);
-  }, [session]);
+  }, [session, reportOp]);
 
   /** Un exercice de leçon raté (ou réussi avec indice ou erreur) : il revient demain, puis 3 et 7 jours plus tard. */
   const missedExercise = useCallback((ex: LessonExercise) => {
@@ -791,12 +818,14 @@ export function App() {
     bumpReview();
   }, []);
 
+  const inviteCode = cloud.state.invite?.code ?? null;
+  const inviteUrl = inviteCode ? `${window.location.origin}/?ami=${inviteCode}` : null;
   const copyInvite = useCallback(() => {
-    const url = window.location.origin + '/';
+    const url = inviteUrl ?? window.location.origin + '/';
     void navigator.clipboard?.writeText(url).catch(() => undefined);
     setInvited(true);
     setTimeout(() => setInvited(false), 2500);
-  }, []);
+  }, [inviteUrl]);
 
   /** « S'entraîner sur le point n° 1 » : les exercices du premier thème qui en a, sinon la page Apprendre. */
   const train = useCallback(
@@ -1003,7 +1032,22 @@ export function App() {
   const autoChapter = next ? next.chapter.n - 1 : CHAPTERS.length - 1;
   const chapterIndex = Math.min(learnCh ?? autoChapter, CHAPTERS.length - 1);
   const chapterSteps = stepsOf(learn, CHAPTERS[chapterIndex]);
-  const rank = rankOf(games, learn);
+  // Connecté : Fleurs, Étoiles et Rang viennent du serveur (le navigateur ne peut pas les écrire) ; sinon calcul local.
+  const sc = signedIn ? cloud.state.counters : null;
+  const rank = sc ? rankFromFacts({ ...sc.wins, exams: sc.exams, winsFacile: Math.min(1, sc.wins.facile), moyenLast3: sc.wins.moyenLast3, difficileLast3: sc.wins.difficileLast3, difficileLast4: sc.wins.difficileLast4 }) : rankOf(games, learn);
+  const shownStreak = sc ? sc.streak : gardenStreak(garden);
+  const shownFleurs = sc ? sc.fleurs : totalFlowers(garden);
+  const friendsCard = {
+    signedIn,
+    rows: cloud.state.friends,
+    inviteUrl,
+    copied: invited,
+    onCopy: copyInvite,
+    onAdd: cloud.addFriendByCode,
+    onAccount: () => setAccountOpen(true),
+    notice: cloud.state.notice,
+    invitePending: !signedIn && Boolean(localStorage.getItem('dames.v3.invite')),
+  };
   const missions: Record<Mission, boolean> = {
     learn: Boolean(garden.days[todayKey]?.learn),
     review: Boolean(garden.days[todayKey]?.review),
@@ -1168,7 +1212,7 @@ export function App() {
     tabContent = (
       <HomeV3
         name={playerName}
-        streak={gardenStreak(garden)}
+        streak={shownStreak}
         garden={missions}
         next={
           next
@@ -1199,8 +1243,7 @@ export function App() {
         onResume={resumeGame}
         onChallenge={startChallenge}
         onLesson={(id) => setLessonId(id)}
-        onInvite={copyInvite}
-        invited={invited}
+        friends={friendsCard}
       />
     );
   } else if (tab === 'learn') {
@@ -1252,9 +1295,9 @@ export function App() {
           levels: LEVEL_ORDER.map((lv) => ({ label: LEVELS[lv].label, ...report.byLevel[lv] })),
         }}
         name={playerName}
-        streak={gardenStreak(garden)}
-        fleurs={totalFlowers(garden)}
-        stars={lt.stars}
+        streak={shownStreak}
+        fleurs={shownFleurs}
+        stars={sc ? sc.stars : lt.stars}
         starsMax={lt.starsMax}
         rank={rank}
         strength={hasRealStrength ? { value: hasRealStrength.value, series: hasRealStrength.series, note: strengthNote } : null}
@@ -1267,7 +1310,7 @@ export function App() {
         train={weakest ? { label: `S’entraîner : ${weakest.label.toLowerCase()}`, onClick: () => train(TRAIN[weakest.id]) } : null}
         trophies={trophiesOf(games, learn, garden)}
         settings={settingRows}
-        invite={{ url: `${window.location.origin}/`, copied: invited, onCopy: copyInvite }}
+        friends={friendsCard}
         mobile={mobile}
       />
     );
@@ -1334,10 +1377,12 @@ export function App() {
         onLessonDone={(id, stars) => {
           setLearn(learnStore.completeLesson(id, stars));
           setGarden(gardenStore.complete('learn').garden);
+          reportOp({ t: 'lesson', ref: id, stars });
         }}
         onExamDone={(chapter, score, passed) => {
           setLearn(learnStore.completeExam(chapter, score, passed));
           if (passed) setGarden(gardenStore.complete('learn').garden);
+          reportOp({ t: 'exam', chapter, score, passed });
         }}
         onMissed={missedExercise}
       />
@@ -1426,7 +1471,7 @@ export function App() {
         tab={tab}
         onTab={navigate}
         name={playerName}
-        subtitle={`${rank.names[rank.index]} · ${gardenStreak(garden)} jour${gardenStreak(garden) > 1 ? 's' : ''}`}
+        subtitle={`${rank.names[rank.index]} · ${shownStreak} jour${shownStreak > 1 ? 's' : ''}`}
         mobile={mobile}
         fill={tab === 'learn'}
         fullscreen={focus ? <div className={`${c('focus on')} app-focus`}>{focus}</div> : null}

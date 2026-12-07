@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import { initialPosition } from '../../engine';
 import { MISSION_LABELS, type Mission } from '../../progress/garden';
 import { Board } from '../Board';
+import { FriendsCard, type FriendsCardProps } from './FriendsCard';
 import { Hib, Flame, Icon, c } from './kit';
 
 export interface NextLesson {
@@ -43,8 +44,8 @@ export interface HomeV3Props {
   onResume: () => void;
   onChallenge: () => void;
   onLesson: (id: string) => void;
-  onInvite: () => void;
-  invited: boolean;
+  /** Carte « amis » (classement de la semaine, invitation). */
+  friends: Omit<FriendsCardProps, 'compact'>;
 }
 
 const MINI_BOARD = { '--board': '210px' } as CSSProperties;
@@ -187,15 +188,7 @@ export function HomeV3(p: HomeV3Props) {
             </div>
           </section>
         )}
-        <section className={c('card glass stack')} style={{ gap: 10 }}>
-          <h3 className={c('t cz')}>Tes amis cette semaine</h3>
-          <p className={c('s')}>Chacun joue avec son compte. Le classement compte les fleurs de la semaine : l’effort, pas la force.</p>
-          <div>
-            <button type="button" className={c('btn ghost')} style={{ height: 44 }} onClick={p.onInvite}>
-              {p.invited ? 'Lien copié' : 'Inviter un ami'}
-            </button>
-          </div>
-        </section>
+        <FriendsCard {...p.friends} compact />
       </div>
 
       {p.remark && (

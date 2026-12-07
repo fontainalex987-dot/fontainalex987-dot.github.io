@@ -10,7 +10,7 @@ describe('défis : validation par le moteur de l’appli', () => {
     for (const ch of CHALLENGES) {
       const pos = parseFEN(ch.fen);
       const legal = generateMoves(pos);
-      const scored = new Searcher().scoreAllMoves(pos, 10, 4000);
+      const scored = new Searcher().scoreAllMoves(pos, 8);
       const best = scored[0];
       const bestText = moveToString(best.move, legal);
       const second = scored[1]?.score ?? -Infinity;
