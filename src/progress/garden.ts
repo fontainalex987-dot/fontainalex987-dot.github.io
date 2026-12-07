@@ -35,7 +35,7 @@ function shiftDay(day: string, delta: number): string {
   return dayKey(new Date(y, m - 1, d + delta, 12));
 }
 
-/** Fleurs de la semaine (les 7 derniers jours, aujourd'hui compris) : sert au classement entre frères. */
+/** Fleurs de la semaine (les 7 derniers jours, aujourd'hui compris) : sert au classement entre amis. */
 export function weekFlowers(g: Garden, today: string = dayKey(new Date())): number {
   let n = 0;
   for (let i = 0; i < 7; i++) n += missionsDone(g, shiftDay(today, -i)).length;

@@ -207,7 +207,7 @@ export function PlayV3(p: PlayV3Props) {
 
       <Question n={1} title="Contre qui ?">
         <Opt on={ai} onClick={() => set({ mode: 'ai' })} icon={iconOf('cpu')} title="L’ordinateur" sub="Toujours prêt, au niveau que tu veux." />
-        <Opt on={false} onClick={() => {}} icon={iconOf('users')} title="Un frère" sub="Il reçoit une invitation sur son téléphone." soon disabled />
+        <Opt on={false} onClick={() => {}} icon={iconOf('users')} title="Un ami" sub="Il reçoit une invitation sur son téléphone." soon disabled />
         <Opt on={!ai} onClick={() => set({ mode: 'pvp' })} icon={iconOf('phone')} title="À deux ici" sub="Vous jouez chacun votre tour sur le même écran." />
       </Question>
 

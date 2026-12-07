@@ -63,7 +63,7 @@ export interface MeV3Props {
   themesNote: string;
   trophies: Trophy[];
   settings: SettingRow[];
-  /** Carte « frères » : invitation. */
+  /** Carte « amis » : invitation. */
   invite: { url: string; copied: boolean; onCopy: () => void };
   mobile: boolean;
 }
@@ -93,7 +93,7 @@ function Spark({ series }: { series: number[] }) {
 
 type Sub = 'progress' | 'trophies' | 'settings';
 
-/** « Moi » : profil, les 3 compteurs, ta force, points forts et faibles, trophées, frères, réglages. */
+/** « Moi » : profil, les 3 compteurs, ta force, points forts et faibles, trophées, amis, réglages. */
 export function MeV3(p: MeV3Props) {
   const [sub, setSub] = useState<Sub>('progress');
   const show = (s: Sub) => !p.mobile || sub === s;
@@ -311,7 +311,7 @@ export function MeV3(p: MeV3Props) {
       {show('settings') && (
         <>
           <section className={c('card glass stack')} style={{ gap: 10, marginTop: 28 }}>
-            <h3 className={c('t cz')}>Tes frères</h3>
+            <h3 className={c('t cz')}>Tes amis</h3>
             <p className={c('s')}>Chacun joue sur son téléphone avec son compte et sa progression. Le classement compte les fleurs de la semaine, pas la force.</p>
             <div className={c('row')} style={{ gap: 10 }}>
               <input className={c('inp')} style={{ height: 46, textAlign: 'left', fontSize: 15, flex: 1, minWidth: 0 }} readOnly value={p.invite.url} aria-label="Adresse de l’application" onFocus={(e) => e.currentTarget.select()} />

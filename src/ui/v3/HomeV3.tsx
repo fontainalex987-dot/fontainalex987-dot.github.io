@@ -188,11 +188,11 @@ export function HomeV3(p: HomeV3Props) {
           </section>
         )}
         <section className={c('card glass stack')} style={{ gap: 10 }}>
-          <h3 className={c('t cz')}>Tes frères cette semaine</h3>
+          <h3 className={c('t cz')}>Tes amis cette semaine</h3>
           <p className={c('s')}>Chacun joue avec son compte. Le classement compte les fleurs de la semaine : l’effort, pas la force.</p>
           <div>
             <button type="button" className={c('btn ghost')} style={{ height: 44 }} onClick={p.onInvite}>
-              {p.invited ? 'Lien copié' : 'Inviter un frère'}
+              {p.invited ? 'Lien copié' : 'Inviter un ami'}
             </button>
           </div>
         </section>
