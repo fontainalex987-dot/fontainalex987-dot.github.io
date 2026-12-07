@@ -11,6 +11,7 @@ import { watchHostBadge } from './pwa/hostBadge';
 import { registerServiceWorker } from './pwa/register';
 import { App } from './ui/App';
 import './ui/styles.css';
+import './ui/v3.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

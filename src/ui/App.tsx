@@ -1,57 +1,56 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactElement } from 'react';
 import bouquetSrc from '../assets/fleurs-bouquet.png';
-import flowerSrc from '../assets/fleur-seule.png';
 import { AiClient } from '../ai/client';
-import { LEVELS, type Level } from '../ai/levels';
+import { LEVELS, LEVEL_ORDER, type Level } from '../ai/levels';
 import { BLACK, Game, WHITE, countMaterial, moveToString, parseFEN, parseMove, toFEN, type Move, type Side } from '../engine';
 import type { GameAnalysis, MoveAnalysis } from '../analysis/analyze';
 import { dangerMarks, moveFeedback, type MoveFeedback } from '../analysis/feedback';
+import { adviceFor } from '../analysis/review';
 import { CATEGORY_BY_ID, buildExercises, categoryQueue, exerciseFromMove, type CategoryId, type Exercise } from '../exercises/exercises';
-import { dayKey, dayStreaks } from '../progress/stats';
-import { START_LEVEL, dailyPlan, levelAdvice } from '../progress/coachPlan';
-import { todayItems } from '../progress/today';
+import { countedGames, dayKey } from '../progress/stats';
+import { START_LEVEL, levelAdvice } from '../progress/coachPlan';
 import { buildProgram, lastObjective, measures, themesWithExercises } from '../progress/coachProgram';
 import { COACH_NOTE, coachPayload, requestCoach, savedCoach, type CoachResponse } from '../coach/claudeCoach';
 import { supabase } from '../storage/cloud';
 import { ProfileStore, type Experience, type Profile } from '../storage/profile';
-import { levelInfo } from '../progress/xp';
+import { outcomeOf } from '../progress/xp';
 import { ExerciseStore } from '../storage/exercises';
 import { exportGames, downloadText } from '../storage/export';
 import { PrefsStore, type Prefs } from '../storage/prefs';
-import { GardenStore, type Garden } from '../progress/garden';
+import { GardenStore, streak as gardenStreak, totalFlowers, type Garden, type Mission } from '../progress/garden';
 import { ReviewStore } from '../learn/review';
+import { CHAPTERS } from '../learn/curriculum';
+import { LearnStore, allStatuses, chapterStatus, nextStep, stepsOf, totals as learnTotals } from '../learn/progress';
+import { challengeAsExercise, challengeOfDay } from '../learn/challenges';
+import { rankOf, strengthOf, themeScores, trophiesOf, weakestTheme } from '../progress/counters';
 import { ExerciseView } from './ExerciseView';
-import { LearnView } from './LearnView';
-import { ProfileView } from './ProfileView';
 import { PrefsContext } from './prefs';
-import { HomeView } from './HomeView';
 import { RulesView } from './RulesView';
 import { WelcomeView, type WelcomeStart } from './WelcomeView';
-import { ProgressView } from './ProgressView';
 import type { SyncResult } from '../storage/sync';
 import { AccountDialog } from './AccountDialog';
 import { AnalysisView, type AnalysisProgress } from './AnalysisView';
 import { Board, type BoardArrow } from './Board';
 import { coachView } from './coach';
 import {
-  Brand,
   CoachCard,
   CoachPanel,
   HistoryCard,
-  LevelRing,
   PlayHelp,
   PlayerCard,
   Players,
-  Rail,
-  TabBar,
   type GameActions,
   type MoveDot,
   type PlayerInfo,
-  type ScreenId,
 } from './components';
-import { Icon } from './icons';
-import { historyRows } from './labels';
-import { NewGameDialog, type NewGameChoice } from './NewGameDialog';
+import { gameDetail, historyRows, opponentLabel, resultLabel } from './labels';
+import type { NewGameChoice } from './choice';
+import { HomeV3 } from './v3/HomeV3';
+import { LearnV3 } from './v3/LearnV3';
+import { LessonStub } from './v3/LessonStub';
+import { MeV3, type SettingRow } from './v3/MeV3';
+import { PlayV3, type LevelRecord } from './v3/PlayV3';
+import { Icon as V3Icon, Shell, c, useIsMobile, type Tab } from './v3/kit';
 import {
   GameStore,
   MemoryStorage,
@@ -84,6 +83,7 @@ const profileStore = new ProfileStore(browserStorage() ?? new MemoryStorage());
 const prefsStore = new PrefsStore(browserStorage() ?? new MemoryStorage());
 const gardenStore = new GardenStore(browserStorage() ?? new MemoryStorage());
 const reviewStore = new ReviewStore(browserStorage() ?? new MemoryStorage());
+const learnStore = new LearnStore(browserStorage() ?? new MemoryStorage());
 
 /** Une partie compte pour la mission « Jouer » : contre l'ordinateur, d'au moins 10 demi-coups, pas une position rejouée. */
 const countsForGarden = (saved: Pick<SavedGame, 'mode' | 'moves' | 'replayOf'>) =>
@@ -93,6 +93,8 @@ const countsForGarden = (saved: Pick<SavedGame, 'mode' | 'moves' | 'replayOf'>) 
 interface ExerciseSession {
   queue: Exercise[];
   title: string;
+  /** « review » : révision espacée ; « challenge » : défi du jour. */
+  kind?: 'review' | 'challenge';
 }
 
 /** Camps analysés : le joueur contre l'ordinateur, les deux camps à deux joueurs. */
@@ -149,7 +151,18 @@ export function App() {
   const [analysisState, setAnalysisState] = useState<AnalysisState | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(() => profileStore.get());
-  const [screen, setScreen] = useState<ScreenId>('home');
+  const [tab, setTab] = useState<Tab>('home');
+  /** Partie affichée en plein écran (sans navigation). */
+  const [inGame, setInGame] = useState(false);
+  const [learn, setLearn] = useState(() => learnStore.get());
+  const [learnCh, setLearnCh] = useState<number | null>(null);
+  const [learnSel, setLearnSel] = useState<number | null>(null);
+  const [lessonId, setLessonId] = useState<string | null>(null);
+  const [examChapter, setExamChapter] = useState<number | null>(null);
+  const [reviewTick, bumpReview] = useReducer((n: number) => n + 1, 0);
+  const [invited, setInvited] = useState(false);
+  /** Ce qui s'est passé pendant la séance d'exercices en cours (pour les fleurs et la révision). */
+  const sessionLog = useRef({ answered: new Set<string>(), solved: false });
   const [session, setSession] = useState<ExerciseSession | null>(null);
   /** Page Apprendre : le guide des règles est ouvert (sinon, la page d'ensemble). */
   const [lessonsOpen, setLessonsOpen] = useState(false);
@@ -169,7 +182,6 @@ export function App() {
   const [lastChoice, setLastChoice] = useState<NewGameChoice>(
     boot ? choiceOf(boot.meta) : { mode: 'ai', level: 'moyen', color: 'white' },
   );
-  const [dialogOpen, setDialogOpen] = useState(false);
   /** Flèche verte du coup plus sûr, montrée après « Reprendre ». */
   const [arrow, setArrow] = useState<BoardArrow | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -211,7 +223,6 @@ export function App() {
     setHintLoading(false);
     setAiInfo(undefined);
     setOverlayDismissed(false);
-    setDialogOpen(false);
     setMessage(note);
     refresh();
   }, []);
@@ -305,7 +316,7 @@ export function App() {
 
   // Tour de l'ordinateur : on lui demande un coup dans le Web Worker.
   useEffect(() => {
-    if (!aiTurn || dialogOpen || !aiRef.current) return;
+    if (!aiTurn || !aiRef.current) return;
     let cancelled = false;
     setThinking(true);
     const minDelay = new Promise((r) => setTimeout(r, 350)); // laisse le temps de voir le coup précédent
@@ -335,7 +346,7 @@ export function App() {
       aiRef.current?.cancelAll();
       setThinking(false);
     };
-  }, [aiTurn, dialogOpen, game, settings.level, view.position]);
+  }, [aiTurn, game, settings.level, view.position]);
 
   const onSquareClick = useCallback(
     (sq: number) => {
@@ -471,7 +482,7 @@ export function App() {
     setVerdicts({});
     setHeld(null);
     verdictGateRef.current = null;
-    setScreen('play');
+    setInGame(true);
     setAnalysisOpen(false);
     setLastChoice(choice);
     setSettings({ mode: choice.mode, level: choice.level, humanSide, coached: choice.coached !== false });
@@ -482,14 +493,28 @@ export function App() {
     setHintLoading(false);
     setAiInfo(undefined);
     setOverlayDismissed(false);
-    setDialogOpen(false);
     refresh();
   }, [requestSync]);
 
+  /** « Nouvelle partie » : retour à l'onglet Jouer (les réglages s'y choisissent). */
   const openNewGame = useCallback(() => {
     setAnalysisOpen(false);
-    setDialogOpen(true);
+    setInGame(false);
+    setSession(null);
+    setTab('play');
   }, []);
+
+  /** Reprend la partie en cours, en plein écran. */
+  const resumeGame = useCallback(() => {
+    setAnalysisOpen(false);
+    setInGame(true);
+  }, []);
+
+  /** Flèche retour de la partie : la partie reste en cours (elle se reprend depuis l'Accueil ou Jouer). */
+  const leaveGame = useCallback(() => {
+    setInGame(false);
+    setTab(game.status().kind === 'ongoing' ? 'play' : 'home');
+  }, [game]);
 
   /** Réponse de Claude recollée dans l'analyse : gardée avec la partie et synchronisée. */
   const saveClaudeNote = useCallback(
@@ -505,7 +530,6 @@ export function App() {
 
   /** Ouvre l'analyse d'une partie enregistrée (calculée une seule fois, puis gardée avec la partie). */
   const showAnalysis = useCallback((saved: SavedGame) => {
-    setDialogOpen(false);
     setAnalysisOpen(true);
     window.scrollTo(0, 0);
     if (saved.analysis) {
@@ -568,15 +592,6 @@ export function App() {
   const games = useMemo(() => store.list(), [dataVersion, version, analysisState]);
   const results = useMemo(() => exerciseStore.all(), [dataVersion]);
   const exercises = useMemo(() => buildExercises(games), [games]);
-  const level = cloud.state.progress ? levelInfo(cloud.state.progress.xp) : null;
-  const exerciseDays = useMemo(
-    () => [...results.values()].filter((r) => r.solvedAt).map((r) => dayKey(r.solvedAt!)),
-    [results],
-  );
-  const lastFinished = useMemo(
-    () => games.filter((g) => g.status === 'finished' && g.moves.length > 0).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0],
-    [games],
-  );
   /** Parties terminées pas encore analysées (analysées une à une en arrière-plan). */
   const pending = useMemo(
     () => games.filter((g) => g.status === 'finished' && g.moves.length > 0 && !g.analysis),
@@ -585,7 +600,7 @@ export function App() {
 
   // Analyse en arrière-plan : nourrit compétences, erreurs fréquentes et exercices.
   // Pas pendant une partie en cours (le téléphone garde toute sa puissance pour l'ordinateur adverse).
-  const playingNow = screen === 'play' && !analysisOpen && game.status().kind === 'ongoing' && game.history.length > 0;
+  const playingNow = inGame && !analysisOpen && game.status().kind === 'ongoing' && game.history.length > 0;
   useEffect(() => {
     if (backgroundId || playingNow || !backgroundAiRef.current) return;
     const target = pending.find((g) => !(analysisState && analysisState.saved.id === g.id && !analysisState.analysis));
@@ -616,10 +631,6 @@ export function App() {
   // ---------- Profil et accueil ----------
   const playerName = profile?.name ?? 'Toi';
   const advice = useMemo(() => levelAdvice(games, profile?.experience ?? 'rules'), [games, profile]);
-  const streak = useMemo(
-    () => dayStreaks([...games.filter((g) => g.moves.length > 0).map((g) => dayKey(g.createdAt)), ...exerciseDays]).current,
-    [games, exerciseDays],
-  );
 
   // ---------- Le coach : profil mesuré, programme de la séance, coach Claude ----------
   const measureList = useMemo(() => measures(games), [games]);
@@ -634,7 +645,7 @@ export function App() {
     [games, exercises, results, advice.level, claudeNow, measureList],
   );
   const lastObj = useMemo(() => lastObjective(measureList, claudeBefore?.focus), [measureList, claudeBefore]);
-  const [coachCall, setCoachCall] = useState<CoachResponse['status'] | 'loading' | 'idle'>('idle');
+  const [, setCoachCall] = useState<CoachResponse['status'] | 'loading' | 'idle'>('idle');
   const coachTried = useRef(new Set<string>());
   const signedIn = cloud.state.email !== null;
   // Après chaque nouvelle partie analysée : le coach Claude écrit le bilan et le programme
@@ -682,9 +693,9 @@ export function App() {
       if (start === 'play') {
         startGame({ mode: 'ai', level: levelAdvice(store.list(), experience).level ?? START_LEVEL[experience], color: 'white' });
       } else if (start === 'rules') {
-        setScreen('learn');
+        setTab('learn');
         setLessonsOpen(true);
-      } else setScreen('home');
+      } else setTab('home');
       window.scrollTo(0, 0);
     },
     [startGame],
@@ -697,33 +708,64 @@ export function App() {
 
   const lessonDone = useCallback((n: number) => setProfile(profileStore.lessonDone(n)), []);
 
-  const navigate = useCallback((id: ScreenId) => {
+  const navigate = useCallback((id: Tab) => {
     setAnalysisOpen(false);
     setSession(null);
     setLessonsOpen(false);
-    // La fenêtre Nouvelle partie n'a de sens que sur l'écran de jeu ; sans partie, on la rouvre en y revenant.
-    setDialogOpen(id === 'play' && metaRef.current === null);
-    setScreen(id);
+    setInGame(false);
+    setTab(id);
     window.scrollTo(0, 0);
   }, []);
 
-  /** Ouvre le guide des règles (page Apprendre). */
-  const openLessons = useCallback(() => {
-    setAnalysisOpen(false);
-    setSession(null);
-    setDialogOpen(false);
-    setScreen('learn');
-    setLessonsOpen(true);
-    window.scrollTo(0, 0);
-  }, []);
 
-  const startSession = useCallback((queue: Exercise[], title: string) => {
+  const startSession = useCallback((queue: Exercise[], title: string, kind?: ExerciseSession['kind']) => {
     if (!queue.length) return;
     setAnalysisOpen(false);
     setLessonsOpen(false);
-    setSession({ queue, title });
-    setScreen('learn');
+    sessionLog.current = { answered: new Set(), solved: false };
+    setSession({ queue, title, kind });
     window.scrollTo(0, 0);
+  }, []);
+
+  /** Révision du jour : les positions dues (demain, 3 et 7 jours après une erreur). */
+  const startReview = useCallback(() => {
+    const due = reviewStore.due();
+    const queue: Exercise[] = due.map((item, i) => ({
+      id: item.id,
+      gameId: item.ref,
+      ply: i,
+      moveNumber: 1,
+      fen: item.fen,
+      side: parseFEN(item.fen).turn,
+      played: item.played ?? '',
+      best: item.best,
+      loss: 100,
+      category: 'reply',
+      createdAt: item.addedAt,
+    }));
+    startSession(queue, 'Révision du jour', 'review');
+  }, [startSession]);
+
+  /** Défi du jour : une position vérifiée par le moteur. */
+  const startChallenge = useCallback(() => {
+    startSession([challengeAsExercise(challengeOfDay(dayKey(new Date())))], 'Défi du jour', 'challenge');
+  }, [startSession]);
+
+  /** Fin d'une séance : les missions du jardin (Réviser, ou Apprendre pour le défi) font éclore leur fleur. */
+  const closeSession = useCallback(() => {
+    const kind = session?.kind;
+    if (kind === 'review' && sessionLog.current.answered.size > 0) setGarden(gardenStore.complete('review').garden);
+    if (kind === 'challenge' && sessionLog.current.solved) setGarden(gardenStore.complete('learn').garden);
+    bumpReview();
+    setLearn(learnStore.get());
+    setSession(null);
+  }, [session]);
+
+  const copyInvite = useCallback(() => {
+    const url = window.location.origin + '/';
+    void navigator.clipboard?.writeText(url).catch(() => undefined);
+    setInvited(true);
+    setTimeout(() => setInvited(false), 2500);
   }, []);
 
   /** « S'entraîner sur le point n° 1 » : les exercices du premier thème qui en a, sinon la page Apprendre. */
@@ -748,15 +790,6 @@ export function App() {
     [analysisState],
   );
 
-  /** « Ouvrir la leçon » (conseil du bilan). Provisoire : ouvre le guide des règles ; le lecteur de leçons du programme complet arrive à l'étape 6 ter. */
-  const openLesson = useCallback(
-    (lessonId: string) => {
-      void lessonId;
-      openLessons();
-    },
-    [openLessons],
-  );
-
   const exportNow = useCallback(() => {
     const e = exportGames(store.list());
     downloadText(e.filename, e.text);
@@ -766,11 +799,17 @@ export function App() {
 
   const recordExercise = useCallback(
     (id: string, success: boolean) => {
+      const log = sessionLog.current;
+      if (!log.answered.has(id)) {
+        log.answered.add(id);
+        if (session?.kind === 'review') reviewStore.answer(id, success);
+      }
+      if (success) log.solved = true;
       exerciseStore.record(id, success);
       bumpData();
       requestSync();
     },
-    [requestSync],
+    [requestSync, session],
   );
 
   const judge = useCallback(
@@ -792,7 +831,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (dialogOpen || analysisOpen || accountOpen || screen !== 'play') return;
+      if (analysisOpen || accountOpen || !inGame) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         undo();
@@ -803,7 +842,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [accountOpen, analysisOpen, dialogOpen, screen, undo]);
+  }, [accountOpen, analysisOpen, inGame, undo]);
 
   useEffect(() => {
     historyEndRef.current?.scrollIntoView({ block: 'nearest' });
@@ -891,7 +930,7 @@ export function App() {
 
   const actions: GameActions = {
     canUndo: view.history.length > 0 || view.status.kind === 'win' && view.status.reason === 'resignation',
-    canResign: !over && !dialogOpen,
+    canResign: !over,
     canHint: settings.coached && !over && !aiTurn && hintsLeft > 0 && !hintLoading && view.legal.length > 1,
     hintsLeft,
     onUndo: undo,
@@ -926,24 +965,247 @@ export function App() {
       </div>
     ) : null;
 
-  const nav = {
-    current: screen,
-    onNavigate: navigate,
-    syncStatus: cloud.state.status,
+  // ---------- Écrans V3 : les 4 onglets et les écrans plein cadre ----------
+  const mobile = useIsMobile();
+  const todayKey = dayKey(new Date());
+  const learnStatuses = allStatuses(learn);
+  const next = nextStep(learn);
+  const autoChapter = next ? next.chapter.n - 1 : CHAPTERS.length - 1;
+  const chapterIndex = Math.min(learnCh ?? autoChapter, CHAPTERS.length - 1);
+  const chapterSteps = stepsOf(learn, CHAPTERS[chapterIndex]);
+  const rank = rankOf(games, learn);
+  const missions: Record<Mission, boolean> = {
+    learn: Boolean(garden.days[todayKey]?.learn),
+    review: Boolean(garden.days[todayKey]?.review),
+    play: Boolean(garden.days[todayKey]?.play),
+  };
+  const dueReviews = reviewStore.due(todayKey);
+  void reviewTick;
+
+  /** Remarque du coach : l'erreur la plus fréquente de tes 3 dernières parties analysées. */
+  const remark = (() => {
+    const recent = countedGames(games)
+      .filter((g) => g.analysis)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 3);
+    if (!recent.length) return null;
+    const advice = adviceFor({ ...recent[0].analysis!, moves: recent.flatMap((g) => g.analysis!.moves) });
+    if (!advice.lesson) return null;
+    return {
+      text: `Dans tes ${recent.length} dernière${recent.length > 1 ? 's' : ''} partie${recent.length > 1 ? 's' : ''} : ${advice.text}`,
+      lessonId: advice.lesson.id,
+      lessonTitle: advice.lesson.title,
+    };
+  })();
+
+  const challenge = challengeOfDay(todayKey);
+  const ongoing = metaRef.current !== null && !over && view.history.length > 0;
+
+  const goToLesson = (index: number) => {
+    const chapter = CHAPTERS[chapterIndex];
+    if (index < chapter.lessons.length) setLessonId(chapter.lessons[index].id);
+    else setExamChapter(chapter.n);
   };
 
-  // « Aujourd'hui · 1 sur 3 » : leçon du jour, exercices du programme, partie coachée.
-  const today = todayItems({
-    lessonsDone: profile?.lessonsDone ?? [],
-    lessonDays: profile?.lessonDays ?? {},
-    today: dayKey(new Date()),
-    plan: dailyPlan(games, results, program.exercises.length > 0),
-  });
-  const hasGames = games.some((g) => g.moves.length > 0);
+  const hasRealStrength = strengthOf(games, learn);
+  const themes = themeScores(games);
+  const weakest = weakestTheme(themes);
+  const TRAIN: Record<string, CategoryId[]> = {
+    captures: ['captures', 'reply'],
+    safety: ['reply', 'traps'],
+    tactics: ['captures', 'traps'],
+    endgames: ['endgame', 'defense'],
+  };
+  const lt = learnTotals(learn);
+  const strengthNote = hasRealStrength
+    ? `${hasRealStrength.delta >= 0 ? '+' : ''}${hasRealStrength.delta} depuis ton premier résultat. Calculée sur tes parties contre l’ordinateur et tes épreuves, pas sur le temps passé.`
+    : '';
 
-  let page: ReactElement | null = null;
+  const settingRows: SettingRow[] = [
+    {
+      id: 'numbers',
+      title: 'Numéros des cases',
+      sub: 'Affiche 1 à 50 sur le plateau pour noter et analyser.',
+      control: (
+        <button type="button" role="switch" aria-checked={prefs.showNumbers} aria-label="Numéros des cases" className={c(`tg${prefs.showNumbers ? ' on' : ''}`)} onClick={() => updatePrefs({ ...prefs, showNumbers: !prefs.showNumbers })} />
+      ),
+    },
+    {
+      id: 'account',
+      title: signedIn ? 'Compte' : 'Compte (facultatif)',
+      sub: signedIn ? `${cloud.state.email} · progression sauvegardée sur tous tes appareils.` : 'Sans compte, tout reste sur cet appareil. Un compte garde tes parties et les retrouve sur le téléphone.',
+      control: (
+        <button type="button" className={c('btn ghost')} style={{ height: 40, padding: '0 14px' }} onClick={() => setAccountOpen(true)}>
+          {signedIn ? 'Gérer' : 'Se connecter'}
+        </button>
+      ),
+    },
+    {
+      id: 'name',
+      title: 'Prénom',
+      sub: playerName,
+      control: (
+        <button type="button" className={c('btn ghost')} style={{ height: 40, padding: '0 14px' }} onClick={() => setAccountOpen(true)}>
+          Modifier
+        </button>
+      ),
+    },
+    {
+      id: 'export',
+      title: 'Exporter mes parties',
+      sub: games.some((g) => g.moves.length > 0) ? 'Un fichier avec toutes tes parties.' : 'Disponible après ta première partie.',
+      control: games.some((g) => g.moves.length > 0) ? (
+        <button type="button" className={c('btn ghost')} style={{ height: 40, padding: '0 14px' }} onClick={exportNow}>
+          Exporter
+        </button>
+      ) : null,
+    },
+    {
+      id: 'claude',
+      title: 'Explications détaillées de Claude',
+      sub: 'Optionnel. Chaque explication coûte quelques centimes, payés à l’usage, avec un plafond mensuel.',
+      control: (
+        <button type="button" className={c('btn ghost')} style={{ height: 40, padding: '0 14px' }} onClick={() => setAccountOpen(true)}>
+          Voir
+        </button>
+      ),
+    },
+  ];
+
+  const recentGames = games
+    .filter((g) => g.moves.length > 0 && g.status !== 'ongoing')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5)
+    .map((g) => {
+      const r = resultLabel(g);
+      return {
+        id: g.id,
+        tone: (r.tone === 'win' ? 'v' : r.tone === 'loss' ? 'd' : 'n') as 'v' | 'd' | 'n',
+        title: `${g.mode === 'ai' ? 'Contre l’ordinateur' : 'À deux'} · ${opponentLabel(g)}`,
+        detail: `${new Date(g.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} · ${gameDetail(g)}`,
+      };
+    });
+  const records = Object.fromEntries(
+    LEVEL_ORDER.map((lv) => {
+      const list = countedGames(games).filter((g) => g.level === lv);
+      return [lv, { wins: list.filter((g) => outcomeOf(g) === 'win').length, losses: list.filter((g) => outcomeOf(g) === 'loss').length, draws: list.filter((g) => outcomeOf(g) === 'draw').length }];
+    }),
+  ) as Record<Level, LevelRecord>;
+
+  let tabContent: ReactElement;
+  if (tab === 'home') {
+    tabContent = (
+      <HomeV3
+        name={playerName}
+        streak={gardenStreak(garden)}
+        garden={missions}
+        next={
+          next
+            ? {
+                chapterRoman: next.chapter.roman,
+                chapterTitle: next.chapter.title,
+                lessonN: next.lesson ? next.index + 1 : 0,
+                lessonTitle: next.lesson ? next.lesson.title : next.chapter.exam.title,
+                objective: next.lesson ? next.lesson.objective : 'Dix exercices mélangés, sans indice : prouve que tu as compris le chapitre.',
+                done: chapterStatus(learn, next.chapter).done,
+                total: next.chapter.lessons.length,
+              }
+            : null
+        }
+        reviewCount={dueReviews.length}
+        ongoing={ongoing}
+        challenge={{ title: challenge.title, goal: challenge.goal, done: Boolean(results.get(challenge.id)?.solved) }}
+        remark={remark}
+        onContinue={() => {
+          if (!next) return startGame(lastChoice);
+          setLearnCh(next.chapter.n - 1);
+          if (next.lesson) setLessonId(next.lesson.id);
+          else setExamChapter(next.chapter.n);
+        }}
+        onLearn={() => navigate('learn')}
+        onReview={startReview}
+        onPlay={() => (ongoing ? resumeGame() : startGame(lastChoice))}
+        onResume={resumeGame}
+        onChallenge={startChallenge}
+        onLesson={(id) => setLessonId(id)}
+        onInvite={copyInvite}
+        invited={invited}
+      />
+    );
+  } else if (tab === 'learn') {
+    tabContent = (
+      <LearnV3
+        statuses={learnStatuses}
+        totals={lt}
+        current={chapterIndex}
+        onChapter={(i) => {
+          setLearnCh(i);
+          setLearnSel(null);
+        }}
+        steps={chapterSteps.map((s) => ({ title: s.title, state: s.state, stars: s.stars }))}
+        selected={learnSel}
+        onSelect={setLearnSel}
+        onOpen={goToLesson}
+        onSkipToExam={() => setExamChapter(CHAPTERS[chapterIndex].n)}
+        reviewCount={dueReviews.length}
+        onReview={startReview}
+        mobile={mobile}
+      />
+    );
+  } else if (tab === 'play') {
+    tabContent = (
+      <PlayV3
+        choice={{ mode: lastChoice.mode, level: lastChoice.level, color: lastChoice.color === 'black' ? 'black' : 'white', coached: lastChoice.coached !== false }}
+        onChoice={(c) => setLastChoice({ mode: c.mode, level: c.level, color: c.color, coached: c.coached })}
+        records={records}
+        advised={advice.level}
+        recent={recentGames}
+        ongoing={ongoing}
+        onResume={resumeGame}
+        onStart={() => startGame(lastChoice.color === 'random' ? { ...lastChoice, color: 'white' } : lastChoice)}
+        onBilan={analyzeById}
+        mobile={mobile}
+      />
+    );
+  } else {
+    tabContent = (
+      <MeV3
+        name={playerName}
+        streak={gardenStreak(garden)}
+        fleurs={totalFlowers(garden)}
+        stars={lt.stars}
+        starsMax={lt.starsMax}
+        rank={rank}
+        strength={hasRealStrength ? { value: hasRealStrength.value, series: hasRealStrength.series, note: strengthNote } : null}
+        themes={themes.map((t) => ({ label: t.label, pct: t.pct }))}
+        themesNote={
+          themes.every((t) => t.pct === null)
+            ? 'Mesuré sur tes 10 dernières parties analysées : pas encore assez de coups pour te donner un chiffre juste.'
+            : 'Mesuré sur tes 10 dernières parties. « – » = pas encore assez de coups.'
+        }
+        train={weakest ? { label: `S’entraîner : ${weakest.label.toLowerCase()}`, onClick: () => train(TRAIN[weakest.id]) } : null}
+        trophies={trophiesOf(games, learn, garden)}
+        settings={settingRows}
+        invite={{ url: `${window.location.origin}/`, copied: invited, onCopy: copyInvite }}
+        mobile={mobile}
+      />
+    );
+  }
+
+  // Écran plein cadre (sans navigation) : bilan, exercices, leçon, épreuve, partie.
+  const legacy = (page: ReactElement) => (
+    <div className="screen legacy-focus">
+      <div className="main">
+        <img className="bouquet left" src={bouquetSrc} alt="" />
+        <img className="bouquet right" src={bouquetSrc} alt="" />
+        {page}
+      </div>
+    </div>
+  );
+
+  let focus: ReactElement | null = null;
   if (analysisOpen && analysisState) {
-    page = (
+    focus = legacy(
       <AnalysisView
         key={analysisState.saved.id}
         saved={analysisState.saved}
@@ -951,46 +1213,22 @@ export function App() {
         progress={analysisState.progress}
         error={analysisState.error}
         flipped={analysisState.saved.mode === 'ai' && analysisState.saved.humanSide === BLACK}
-        onClose={() => {
-          setAnalysisOpen(false);
-          if (screen === 'play' && metaRef.current === null) setDialogOpen(true);
-        }}
+        onClose={() => setAnalysisOpen(false)}
         onNewGame={openNewGame}
         onSaveNote={saveClaudeNote}
         onReplay={(m) => replayPosition(analysisState.saved, m)}
         onExercise={(m) => startSession([exerciseFromMove(analysisState.saved, m)], `Coup ${m.moveNumber} de ta partie`)}
         onJudge={judge}
         onTried={momentTried}
-        onOpenLesson={openLesson}
+        onOpenLesson={(id) => {
+          setAnalysisOpen(false);
+          setLessonId(id);
+        }}
         flower={garden.days[dayKey(analysisState.saved.updatedAt)]?.play === analysisState.saved.id}
-      />
+      />,
     );
-  } else if (screen === 'home') {
-    page = (
-      <HomeView
-        name={playerName}
-        level={level}
-        advice={advice}
-        hasGames={hasGames}
-        program={program}
-        claude={claudeNow}
-        lastObjective={lastObj}
-        claudeLoading={coachCall === 'loading'}
-        streak={streak}
-        today={today}
-        ongoing={metaRef.current !== null && !over && view.history.length > 0}
-        lastGame={lastFinished}
-        onContinue={() => navigate('play')}
-        onPlayAdvised={() => startGame({ mode: 'ai', level: advice.level, color: lastChoice.mode === 'ai' ? lastChoice.color : 'white' })}
-        onChooseGame={openNewGame}
-        onLesson={openLessons}
-        onExercises={() => startSession(program.exercises, `Ton programme · ${program.title}`)}
-        onLastGame={() => lastFinished && showAnalysis(lastFinished)}
-        onProfile={() => navigate('profile')}
-      />
-    );
-  } else if (screen === 'learn') {
-    page = session ? (
+  } else if (session) {
+    focus = legacy(
       <ExerciseView
         key={session.title + session.queue[0]?.id}
         title={session.title}
@@ -998,151 +1236,110 @@ export function App() {
         results={results}
         judge={judge}
         onResult={recordExercise}
-        onClose={() => setSession(null)}
-      />
-    ) : lessonsOpen ? (
+        onClose={closeSession}
+      />,
+    );
+  } else if (lessonId || examChapter) {
+    focus = legacy(
+      <LessonStub
+        lessonId={lessonId}
+        examChapter={examChapter}
+        onClose={() => {
+          setLessonId(null);
+          setExamChapter(null);
+        }}
+      />,
+    );
+  } else if (lessonsOpen) {
+    focus = legacy(
       <RulesView
         lessonsDone={profile?.lessonsDone ?? []}
         onLessonDone={lessonDone}
         onPlay={() => startGame({ mode: 'ai', level: advice.level, color: 'white' })}
         onClose={() => setLessonsOpen(false)}
-      />
-    ) : (
-      <LearnView
-        exercises={exercises}
-        results={results}
-        lessonsDone={profile?.lessonsDone ?? []}
-        pendingAnalyses={pending.length}
-        onLessons={openLessons}
-        onStart={startSession}
-        onPlay={() => navigate('play')}
-      />
+      />,
     );
-  } else if (screen === 'progress') {
-    page = (
-      <ProgressView
-        games={games}
-        progress={cloud.state.progress}
-        signedIn={cloud.state.email !== null}
-        streak={streak}
-        pendingAnalyses={pending.length}
-        onAnalyze={analyzeById}
-        onTrain={train}
-        onPlay={() => navigate('play')}
-        onProfile={() => navigate('profile')}
-      />
-    );
-  } else if (screen === 'profile') {
-    page = (
-      <ProfileView
-        name={playerName}
-        level={level}
-        xp={cloud.state.progress?.xp ?? null}
-        cloud={cloud}
-        prefs={prefs}
-        onPrefs={updatePrefs}
-        onAccount={() => setAccountOpen(true)}
-        onExport={exportNow}
-        gameCount={games.filter((g) => g.moves.length > 0).length}
-        inviteUrl={`${window.location.origin}/`}
-      />
+  } else if (inGame) {
+    focus = legacy(
+      <>
+        <div className={c('ftop')}>
+          <button type="button" className={c('icb')} aria-label="Retour" onClick={leaveGame}>
+            <V3Icon name="back" />
+          </button>
+          <div className={c('ftitle')}>
+            <small>{settings.mode === 'ai' ? `Partie · coach ${settings.coached ? 'avec aide' : 'sans aide'}` : 'Partie à deux'}</small>
+            <b>{settings.mode === 'ai' ? `Contre l’ordinateur · ${LEVELS[settings.level].label}` : gameTitle}</b>
+          </div>
+          <span className="game-sub">{gameSub}</span>
+        </div>
+        <div className="m-players">
+          <Players left={left} right={right} compact />
+        </div>
+
+        <div className="play">
+          <aside className="coach-col">
+            <CoachPanel view={coach} actions={actions} coached={settings.coached && settings.mode === 'ai'} />
+            <PlayHelp gold={settings.mode === 'pvp' ? view.position.turn === WHITE : settings.humanSide === WHITE} />
+          </aside>
+
+          <section className="board-col">
+            <Board
+              position={view.position}
+              selectedPath={selection?.path ?? []}
+              targets={targetSquares(view.legal, selection)}
+              pendingCaptures={pendingCaptures(view.legal, selection)}
+              mustCaptureFrom={view.mustCapture && !aiTurn ? movableSquares(view.legal) : new Set()}
+              hintSquare={hintSquare}
+              lastMove={lastPlayed?.move ?? null}
+              flipped={flipped}
+              showNumbers
+              disabled={over || aiTurn}
+              onSquareClick={onSquareClick}
+              overlay={overlay}
+              marks={dangerSquares}
+              arrows={boardArrows}
+            />
+          </section>
+
+          <aside className="right-col">
+            <PlayerCard player={right} />
+            <HistoryCard rows={historyRows(view.history)} dotOf={dotOf} legend={settings.mode === 'ai' && settings.coached}>
+              {aiInfo && settings.mode === 'ai' && <p className="ai-info">{aiInfo}</p>}
+              <div ref={historyEndRef} />
+            </HistoryCard>
+            <div className="right-col-foot">
+              <PlayerCard player={left} />
+              <button type="button" className="gold-btn resign-btn" onClick={actions.onResign} disabled={!actions.canResign}>
+                Abandonner
+              </button>
+            </div>
+          </aside>
+        </div>
+
+        <div className="m-coach">
+          <CoachCard view={coach} actions={actions} />
+        </div>
+      </>,
     );
   }
 
   return (
     <PrefsContext.Provider value={prefs}>
-    <div className="screen">
-      <Rail {...nav} />
-      <div className="main">
-        <img className="bouquet left" src={bouquetSrc} alt="" />
-        <img className="bouquet right" src={bouquetSrc} alt="" />
-        {page ?? (
-          <>
-            <header className="game-head">
-              <h1 className="game-title">{gameTitle}</h1>
-              <span className="game-sub">{gameSub}</span>
-              <button type="button" className="chip-btn" onClick={openNewGame}>
-                <Icon name="plus" size={18} color="#E8C676" />
-                Nouvelle partie
-              </button>
-            </header>
-
-            <header className="m-header">
-              <img src={flowerSrc} alt="" />
-              <Brand compact />
-              <button type="button" className="chip-btn small" onClick={openNewGame} aria-label="Nouvelle partie">
-                <Icon name="plus" size={16} color="#E8C676" />
-                Partie
-              </button>
-              {level && <LevelRing size={44} stroke={4} label={String(level.level)} fraction={level.inLevel / level.span} />}
-            </header>
-            <div className="m-players">
-              <Players left={left} right={right} compact />
-            </div>
-
-            <div className="play">
-              <aside className="coach-col">
-                <CoachPanel view={coach} actions={actions} coached={settings.coached && settings.mode === 'ai'} />
-                <PlayHelp gold={settings.mode === 'pvp' ? view.position.turn === WHITE : settings.humanSide === WHITE} />
-              </aside>
-
-              <section className="board-col">
-                <Board
-                  position={view.position}
-                  selectedPath={selection?.path ?? []}
-                  targets={targetSquares(view.legal, selection)}
-                  pendingCaptures={pendingCaptures(view.legal, selection)}
-                  mustCaptureFrom={view.mustCapture && !aiTurn ? movableSquares(view.legal) : new Set()}
-                  hintSquare={hintSquare}
-                  lastMove={lastPlayed?.move ?? null}
-                  flipped={flipped}
-                  showNumbers
-                  disabled={over || aiTurn}
-                  onSquareClick={onSquareClick}
-                  overlay={overlay}
-                  marks={dangerSquares}
-                  arrows={boardArrows}
-                />
-              </section>
-
-              <aside className="right-col">
-                <PlayerCard player={right} />
-                <HistoryCard rows={historyRows(view.history)} dotOf={dotOf} legend={settings.mode === 'ai' && settings.coached}>
-                  {aiInfo && settings.mode === 'ai' && <p className="ai-info">{aiInfo}</p>}
-                  <div ref={historyEndRef} />
-                </HistoryCard>
-                <div className="right-col-foot">
-                  <PlayerCard player={left} />
-                  <button type="button" className="gold-btn resign-btn" onClick={actions.onResign} disabled={!actions.canResign}>
-                    Abandonner
-                  </button>
-                </div>
-              </aside>
-            </div>
-
-            <div className="m-coach">
-              <CoachCard view={coach} actions={actions} />
-            </div>
-          </>
-        )}
-      </div>
-      <TabBar {...nav} />
+      <Shell
+        tab={tab}
+        onTab={navigate}
+        name={playerName}
+        subtitle={`${rank.names[rank.index]} · ${gardenStreak(garden)} jour${gardenStreak(garden) > 1 ? 's' : ''}`}
+        mobile={mobile}
+        fill={tab === 'learn'}
+        fullscreen={focus ? <div className={`${c('focus on')} app-focus`}>{focus}</div> : null}
+      >
+        {tabContent}
+      </Shell>
       {!profile && <WelcomeView onDone={finishWelcome} onAccount={() => setAccountOpen(true)} />}
       {accountOpen && (
         <AccountDialog cloud={cloud} playerName={profile?.name ?? null} onRename={renamePlayer} onClose={() => setAccountOpen(false)} />
       )}
-
-      {dialogOpen && (
-        <NewGameDialog
-          initial={metaRef.current ? lastChoice : { ...lastChoice, level: advice.level }}
-          canClose={metaRef.current !== null}
-          onStart={startGame}
-          onClose={() => setDialogOpen(false)}
-          advised={advice.level}
-          hints={HINTS_PER_GAME}
-        />
-      )}
-    </div>
     </PrefsContext.Provider>
   );
 }

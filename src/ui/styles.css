@@ -3782,3 +3782,47 @@ button.path-step:hover {
 .arrow-head.ok {
   fill: var(--success);
 }
+
+/* ===== Interface V3 : écrans plein cadre et plateau dans les cartes ===== */
+.app-focus {
+  overflow-y: auto;
+  align-items: stretch;
+}
+.legacy-focus {
+  min-height: 100%;
+  width: 100%;
+}
+.legacy-focus .main {
+  min-height: 100%;
+}
+.v3-bhost {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.v3 .v3-ftop {
+  position: relative;
+  z-index: 3;
+}
+@media (max-width: 1199px) {
+  .legacy-focus .main {
+    padding-bottom: 20px;
+  }
+}
+.v3-bhost .corner-flower {
+  display: none;
+}
+.v3.m .v3-hero .v3-bhost {
+  display: none;
+}
+.v3-ftop .game-sub {
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+@media (max-width: 1199px) {
+  .v3-ftop .game-sub {
+    display: none;
+  }
+}
