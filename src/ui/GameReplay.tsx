@@ -30,6 +30,10 @@ export interface GameReplayProps {
   /** Juge un coup proposé (moteur, dans le Web Worker). */
   onJudge: (fen: string, move: string) => Promise<MoveFacts | null>;
   onExit: () => void;
+  /** Un seul moment (« Retrouve le bon coup ») au lieu de tout le rejeu. */
+  onlyMoment?: MoveAnalysis;
+  /** Un moment est terminé : trouvé ou non, et du premier coup ou pas. Sert à la révision espacée. */
+  onTried?: (m: MoveAnalysis, found: boolean, firstTry: boolean) => void;
 }
 
 /** Délai entre deux coups pendant le rejeu, et pendant la suite du bon coup. */
@@ -75,12 +79,12 @@ export function bestLinePositions(m: MoveAnalysis, length = LINE_LENGTH): { posi
 /** Pourquoi le coup joué dans la partie était une erreur (sans renvoi aux marques du plateau). */
 export const gameMoveWhy = (m: MoveFacts): string => reasonWithoutBoard(m);
 
-export function GameReplay({ saved, analysis, flipped, onJudge, onExit }: GameReplayProps) {
+export function GameReplay({ saved, analysis, flipped, onJudge, onExit, onlyMoment, onTried }: GameReplayProps) {
   const game = useMemo(() => gamePositions(saved), [saved]);
-  const moments = useMemo(() => criticalMoments(analysis), [analysis]);
-  const [ply, setPly] = useState(0);
+  const moments = useMemo(() => (onlyMoment ? [onlyMoment] : criticalMoments(analysis)), [analysis, onlyMoment]);
+  const [ply, setPly] = useState(onlyMoment ? onlyMoment.ply : 0);
   const [index, setIndex] = useState(0);
-  const [phase, setPhase] = useState<Phase>(moments.length ? 'auto' : 'done');
+  const [phase, setPhase] = useState<Phase>(onlyMoment ? 'ask' : moments.length ? 'auto' : 'done');
   const [selection, setSelection] = useState<Selection | null>(null);
   const [message, setMessage] = useState<string | undefined>();
   const [tries, setTries] = useState(0);
@@ -119,6 +123,7 @@ export function GameReplay({ saved, analysis, flipped, onJudge, onExit }: GameRe
   const legal = useMemo(() => (askPosition ? generateMoves(askPosition) : []), [askPosition]);
 
   const showLine = (won: boolean) => {
+    if (moment) onTried?.(moment, won, won && tries === 0);
     setSuccess(won);
     if (won) setFound((n) => n + 1);
     setSelection(null);
@@ -175,6 +180,10 @@ export function GameReplay({ saved, analysis, flipped, onJudge, onExit }: GameRe
 
   const next = () => {
     if (!moment) return;
+    if (onlyMoment) {
+      onExit();
+      return;
+    }
     setPly(moment.ply + 1); // on reprend la vraie partie, après le coup réellement joué
     setIndex((i) => i + 1);
     setTries(0);
@@ -275,6 +284,7 @@ export function GameReplay({ saved, analysis, flipped, onJudge, onExit }: GameRe
           <>
             <h2 className={`an-moment-title ${success ? 'tone-win' : ''}`}>{success ? 'Trouvé !' : `La solution : ${moment.best}`}</h2>
             {message && success && <p>{message}</p>}
+            {onTried && <p className="an-meta">Ce moment est ajouté à ta révision : tu le reverras demain.</p>}
             <p>
               La suite : <b>{moment.bestLine.slice(0, LINE_LENGTH).join(', ')}</b>
               {line && lineStep < line.moves.length ? ' …' : '.'}

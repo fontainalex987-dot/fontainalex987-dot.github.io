@@ -1,6 +1,7 @@
 import { isMandatoryCapture, type GameAnalysis, type MoveAnalysis, type MoveFacts } from './analyze';
 import { moveFeedback, type MistakeCase } from './feedback';
 import { piecesText } from './explain';
+import { lessonForMistake, type LessonDef } from '../learn/curriculum';
 import { GOOD_LOSS, liveVerdict } from './thresholds';
 
 /**
@@ -159,4 +160,44 @@ export function otherMistakes(analysis: GameAnalysis, decisive: MoveAnalysis | n
 /** Moments critiques du rejeu : les erreurs du joueur, dans l'ordre de la partie. */
 export function criticalMoments(analysis: GameAnalysis): MoveAnalysis[] {
   return analysis.moves.filter((m) => m.verdict === 'instinctive').sort((a, b) => a.ply - b.ply);
+}
+
+const MISTAKE_PHRASES: Partial<Record<MistakeCase, string>> = {
+  hanging: 'laissé des pions se faire prendre',
+  unsupported: 'avancé des pions sans appui',
+  'bad-capture': 'choisi la mauvaise prise',
+  'bad-exchange': 'fait un échange défavorable',
+  'missed-gain': 'raté un gain',
+  'loses-game': 'joué des coups qui perdent la partie',
+  'loses-later': 'joué des coups qui coûtent cher quelques coups plus tard',
+};
+
+export interface Advice {
+  /** Phrase du conseil final. */
+  text: string;
+  /** Leçon du parcours qui répond à l'erreur la plus fréquente (null si la partie est propre). */
+  lesson: LessonDef | null;
+}
+
+/**
+ * Conseil final du bilan : l'erreur la plus fréquente de la partie, et la leçon précise du parcours qui y répond.
+ * Le coach ne flatte pas : sans erreur, il renvoie vers le niveau au-dessus.
+ */
+export function adviceFor(analysis: GameAnalysis): Advice {
+  const errors = analysis.moves.filter((m) => m.verdict === 'instinctive');
+  if (errors.length === 0) {
+    return { text: 'Aucune erreur grave dans cette partie. Garde ton réflexe, et essaie le niveau au-dessus.', lesson: null };
+  }
+  const counts = new Map<MistakeCase | undefined, number>();
+  for (const m of errors) {
+    const c = mistakeOf(m);
+    counts.set(c, (counts.get(c) ?? 0) + 1);
+  }
+  const [code, n] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  const lesson = lessonForMistake(code);
+  const what = (code && MISTAKE_PHRASES[code]) ?? 'joué trop vite';
+  return {
+    text: `Tu as ${what} (${n} fois). La leçon « ${lesson.title} » est faite pour ça.`,
+    lesson,
+  };
 }

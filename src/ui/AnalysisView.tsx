@@ -4,6 +4,7 @@ import { toReview, type GameAnalysis, type MoveAnalysis, type MoveFacts } from '
 import { GAME_NOTE, GAME_PROMPT_LIMIT, gamePrompt, movePrompt } from '../analysis/claudePrompt';
 import { explainMove, lossText } from '../analysis/explain';
 import {
+  adviceFor,
   decisiveMoment,
   dotTone,
   goodMoveLabel,
@@ -16,7 +17,6 @@ import {
   timeline,
   wellPlayedMoves,
 } from '../analysis/review';
-import { countsForStats, gameXp } from '../progress/xp';
 import { applyMove, parseFEN, parseMove, type Position } from '../engine';
 import type { SavedGame } from '../storage/games';
 import { restore } from '../storage/games';
@@ -47,6 +47,12 @@ export interface AnalysisViewProps {
   onExercise: (m: MoveAnalysis) => void;
   /** Juge un coup proposé pendant le rejeu (moteur). */
   onJudge: (fen: string, move: string) => Promise<MoveFacts | null>;
+  /** Un moment du bilan est terminé (retrouvé ou non) : il part dans la révision espacée. */
+  onTried: (m: MoveAnalysis, found: boolean, firstTry: boolean) => void;
+  /** Ouvre une leçon du parcours (conseil final). */
+  onOpenLesson: (lessonId: string) => void;
+  /** Une fleur a éclos grâce à cette partie (mission « Jouer » du jour). */
+  flower: boolean;
 }
 
 type Moment = 'before' | 'played' | 'best';
@@ -84,11 +90,15 @@ export function AnalysisView(props: AnalysisViewProps) {
   const good = useMemo(() => (analysis ? wellPlayedMoves(analysis) : []), [analysis]);
   const review = useMemo(() => (analysis ? toReview(analysis) : []), [analysis]);
   const decisive = useMemo(() => (analysis ? decisiveMoment(analysis) : null), [analysis]);
-  const others = useMemo(() => (analysis ? otherMistakes(analysis, decisive) : []), [analysis, decisive]);
+  // Trois moments clés au plus : le décisif, puis les deux erreurs suivantes les plus coûteuses.
+  const others = useMemo(() => (analysis ? otherMistakes(analysis, decisive, 2) : []), [analysis, decisive]);
+  const advice = useMemo(() => (analysis ? adviceFor(analysis) : null), [analysis]);
   const dots = useMemo(() => (analysis ? timeline(analysis) : []), [analysis]);
   const [selectedPly, setSelectedPly] = useState<number | null>(null);
   const [moment, setMoment] = useState<Moment>('before');
-  const [replaying, setReplaying] = useState(false);
+  /** Rejeu en cours : toute la partie, ou un seul moment (« Retrouve le bon coup »). */
+  const [replay, setReplay] = useState<{ only?: MoveAnalysis } | null>(null);
+  const replaying = replay !== null;
 
   const selected = analysis?.moves.find((m) => m.ply === selectedPly) ?? decisive ?? review[0] ?? good[0] ?? null;
   const finalPosition = useMemo(() => {
@@ -123,7 +133,6 @@ export function AnalysisView(props: AnalysisViewProps) {
   const s = analysis?.summary;
   const notes = saved.claudeNotes ?? {};
   const moveNote = selected ? notes[String(selected.ply)] : undefined;
-  const xp = countsForStats(saved) ? gameXp(saved) : null;
   const isDecisive = selected !== null && decisive !== null && selected.ply === decisive.ply;
   const selectedTone = selected ? dotTone(selected) : 'good';
   // Étiquette du moment décisif sous la frise, placée sous son point.
@@ -144,7 +153,10 @@ export function AnalysisView(props: AnalysisViewProps) {
       <section className="an-card an-result">
         <div className="an-result-main">
           <span className={`an-result-label tone-${result.tone}`}>{result.label}</span>
-          <span className="an-meta">{metaLine(saved)}</span>
+          <span className="an-meta">
+            {metaLine(saved)}
+            {saved.hintsUsed > 0 ? ` · ${saved.hintsUsed} indice${saved.hintsUsed > 1 ? 's' : ''}` : ''}
+          </span>
         </div>
         <div className="an-stats">
           <div className="an-stat">
@@ -155,9 +167,9 @@ export function AnalysisView(props: AnalysisViewProps) {
             <strong className="tone-win">{s && s.analyzed ? `${s.accuracy} %` : '–'}</strong>
             <span>coups solides</span>
           </div>
-          <div className="an-stat" title={xp === null ? 'Seules les parties terminées contre l’ordinateur rapportent de l’XP.' : 'Calculée par le serveur à la synchronisation.'}>
-            <strong>{xp === null ? '–' : `+${xp}`}</strong>
-            <span>XP gagnés</span>
+          <div className="an-stat" title={props.flower ? 'Mission « Jouer » du jour accomplie.' : 'La fleur « Jouer » du jour est déjà éclose, ou la partie ne compte pas (partie à deux, trop courte).'}>
+            <strong className={props.flower ? 'tone-win' : ''}>{props.flower ? '+1' : '–'}</strong>
+            <span>fleur gagnée</span>
           </div>
         </div>
       </section>
@@ -168,7 +180,7 @@ export function AnalysisView(props: AnalysisViewProps) {
             <h2>Comment la partie s’est jouée</h2>
             <span className="an-meta">1 point = 1 de tes coups</span>
             {review.length > 0 && !replaying && (
-              <button type="button" className="gold-btn an-replay-btn" onClick={() => setReplaying(true)}>
+              <button type="button" className="gold-btn an-replay-btn" onClick={() => setReplay({})}>
                 Rejeu : trouve les bons coups
               </button>
             )}
@@ -183,7 +195,7 @@ export function AnalysisView(props: AnalysisViewProps) {
                 title={`Coup ${d.moveNumber}`}
                 aria-label={`Coup ${d.moveNumber} : ${TONE_FR[d.tone]}`}
                 onClick={() => {
-                  setReplaying(false);
+                  setReplay(null);
                   select(d);
                 }}
               />
@@ -202,7 +214,15 @@ export function AnalysisView(props: AnalysisViewProps) {
       )}
 
       {replaying && analysis ? (
-        <GameReplay saved={saved} analysis={analysis} flipped={flipped} onJudge={props.onJudge} onExit={() => setReplaying(false)} />
+        <GameReplay
+          saved={saved}
+          analysis={analysis}
+          flipped={flipped}
+          onJudge={props.onJudge}
+          onExit={() => setReplay(null)}
+          onlyMoment={replay?.only}
+          onTried={props.onTried}
+        />
       ) : (
         <div className="an-grid">
           <div className="an-board">
@@ -277,6 +297,11 @@ export function AnalysisView(props: AnalysisViewProps) {
                     <b>À retenir :</b> {questionFor(selected)}
                   </p>
                 )}
+                {isReview && (
+                  <button type="button" className="start-btn an-find" onClick={() => setReplay({ only: selected })}>
+                    Retrouve le bon coup
+                  </button>
+                )}
                 <div className="an-actions">
                   <button type="button" className="gold-btn" onClick={() => props.onReplay(selected)} title="Nouvelle partie contre l’ordinateur depuis la position d’avant ce coup">
                     Rejouer cette position
@@ -314,6 +339,23 @@ export function AnalysisView(props: AnalysisViewProps) {
                 <button type="button" className="start-btn" onClick={props.onNewGame}>
                   Nouvelle partie
                 </button>
+              </section>
+            )}
+
+            {analysis && advice && (
+              <section className="an-card an-advice">
+                <h2>Conseil</h2>
+                <p>{advice.text}</p>
+                <div className="an-actions">
+                  {advice.lesson && (
+                    <button type="button" className="gold-btn" onClick={() => props.onOpenLesson(advice.lesson!.id)}>
+                      Ouvrir la leçon
+                    </button>
+                  )}
+                  <button type="button" className="gold-btn" onClick={props.onNewGame}>
+                    Rejouer
+                  </button>
+                </div>
               </section>
             )}
 

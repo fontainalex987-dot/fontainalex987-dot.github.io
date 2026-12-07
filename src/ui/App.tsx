@@ -18,6 +18,8 @@ import { levelInfo } from '../progress/xp';
 import { ExerciseStore } from '../storage/exercises';
 import { exportGames, downloadText } from '../storage/export';
 import { PrefsStore, type Prefs } from '../storage/prefs';
+import { GardenStore, type Garden } from '../progress/garden';
+import { ReviewStore } from '../learn/review';
 import { ExerciseView } from './ExerciseView';
 import { LearnView } from './LearnView';
 import { ProfileView } from './ProfileView';
@@ -80,6 +82,12 @@ const store = new GameStore(browserStorage() ?? new MemoryStorage());
 const exerciseStore = new ExerciseStore(browserStorage() ?? new MemoryStorage());
 const profileStore = new ProfileStore(browserStorage() ?? new MemoryStorage());
 const prefsStore = new PrefsStore(browserStorage() ?? new MemoryStorage());
+const gardenStore = new GardenStore(browserStorage() ?? new MemoryStorage());
+const reviewStore = new ReviewStore(browserStorage() ?? new MemoryStorage());
+
+/** Une partie compte pour la mission « Jouer » : contre l'ordinateur, d'au moins 10 demi-coups, pas une position rejouée. */
+const countsForGarden = (saved: Pick<SavedGame, 'mode' | 'moves' | 'replayOf'>) =>
+  saved.mode === 'ai' && saved.moves.length >= 10 && !saved.replayOf;
 
 /** Séance d'exercices en cours (Académie). */
 interface ExerciseSession {
@@ -146,6 +154,7 @@ export function App() {
   /** Page Apprendre : le guide des règles est ouvert (sinon, la page d'ensemble). */
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(() => prefsStore.get());
+  const [garden, setGarden] = useState<Garden>(() => gardenStore.get());
   /** Change quand les parties ou les exercices enregistrés changent (analyse, synchro, exercice). */
   const [dataVersion, bumpData] = useReducer((n: number) => n + 1, 0);
   const backgroundAiRef = useRef<AiClient | null>(null);
@@ -260,6 +269,12 @@ export function App() {
   }, [game, version, hintsLeft, requestSync]);
 
   const over = view.status.kind !== 'ongoing';
+  useEffect(() => {
+    const meta = metaRef.current;
+    if (!over || !meta || !countsForGarden({ mode: meta.mode, moves: game.history.map(() => ''), replayOf: meta.replayOf })) return;
+    const { garden: next, bloomed } = gardenStore.complete('play', meta.id);
+    if (bloomed) setGarden(next);
+  }, [over, game, version]);
   const aiTurn = settings.mode === 'ai' && !over && view.position.turn !== settings.humanSide;
   const lastPlayed = view.history.length ? view.history[view.history.length - 1] : null;
   const flipped = settings.mode === 'ai' && settings.humanSide === BLACK;
@@ -721,6 +736,27 @@ export function App() {
     [exercises, navigate, results, startSession],
   );
 
+  /** Un moment du bilan est terminé : la position part dans la révision espacée (demain, puis 3 et 7 jours). */
+  const momentTried = useCallback(
+    (m: MoveAnalysis, found: boolean, firstTry: boolean) => {
+      const id = analysisState?.saved.id;
+      if (!id) return;
+      void found;
+      void firstTry;
+      reviewStore.add({ id: id + ':' + m.ply, fen: m.fenBefore, best: m.best, played: m.played, source: 'game', ref: id });
+    },
+    [analysisState],
+  );
+
+  /** « Ouvrir la leçon » (conseil du bilan). Provisoire : ouvre le guide des règles ; le lecteur de leçons du programme complet arrive à l'étape 6 ter. */
+  const openLesson = useCallback(
+    (lessonId: string) => {
+      void lessonId;
+      openLessons();
+    },
+    [openLessons],
+  );
+
   const exportNow = useCallback(() => {
     const e = exportGames(store.list());
     downloadText(e.filename, e.text);
@@ -924,6 +960,9 @@ export function App() {
         onReplay={(m) => replayPosition(analysisState.saved, m)}
         onExercise={(m) => startSession([exerciseFromMove(analysisState.saved, m)], `Coup ${m.moveNumber} de ta partie`)}
         onJudge={judge}
+        onTried={momentTried}
+        onOpenLesson={openLesson}
+        flower={garden.days[dayKey(analysisState.saved.updatedAt)]?.play === analysisState.saved.id}
       />
     );
   } else if (screen === 'home') {
