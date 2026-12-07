@@ -25,7 +25,7 @@ describe('réglages de l’appareil', () => {
     const store = new PrefsStore(new MemoryStorage());
     expect(store.get()).toEqual(DEFAULT_PREFS);
     expect(DEFAULT_PREFS.showNumbers).toBe(true);
-    store.save({ showNumbers: false });
+    store.save({ ...DEFAULT_PREFS, showNumbers: false });
     expect(store.get().showNumbers).toBe(false);
   });
 

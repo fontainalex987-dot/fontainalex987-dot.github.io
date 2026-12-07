@@ -3826,3 +3826,130 @@ button.path-step:hover {
     display: none;
   }
 }
+
+/* ===== Animations du plateau (étape 6) : hibiscus à la prise, rafle, dame ===== */
+.fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 90;
+}
+.fx-bloom,
+.fx-ring,
+.fx-dame {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 91;
+}
+.fx-bloom {
+  animation: fx-bloom 0.9s ease-out forwards;
+}
+@keyframes fx-bloom {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2) rotate(-40deg);
+    opacity: 0;
+  }
+  35% {
+    transform: translate(-50%, -50%) scale(1.15) rotate(8deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.3) rotate(20deg);
+    opacity: 0;
+  }
+}
+.fx-ring {
+  border-radius: 50%;
+  border: 3px solid #ffe08a;
+  box-shadow: 0 0 18px #ffd76a;
+  animation: fx-ring 0.8s ease-out forwards;
+}
+@keyframes fx-ring {
+  from {
+    transform: translate(-50%, -50%) scale(0.6);
+    opacity: 1;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1.9);
+    opacity: 0;
+  }
+}
+.fx-dame {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: fx-dame 1.1s ease-out forwards;
+}
+.fx-dame span {
+  transform: translateY(105%);
+  font: 700 14px Cinzel, Georgia, serif;
+  letter-spacing: 0.12em;
+  color: #ffe08a;
+  text-shadow: 0 2px 8px #000;
+}
+@keyframes fx-dame {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  25%,
+  70% {
+    opacity: 1;
+  }
+}
+.fx-combo {
+  position: fixed;
+  transform: translateX(-50%);
+  font: 700 24px Cinzel, Georgia, serif;
+  color: #f0d58e;
+  white-space: nowrap;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  z-index: 92;
+  animation: fx-combo 1.4s ease-out forwards;
+}
+@keyframes fx-combo {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  20%,
+  75% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -10px);
+  }
+}
+.fx-shake {
+  animation: fx-shake 0.35s ease-out;
+}
+@keyframes fx-shake {
+  20% {
+    transform: translate(-2px, 1px);
+  }
+  40% {
+    transform: translate(2px, -1px);
+  }
+  60% {
+    transform: translate(-1px, 1px);
+  }
+  80% {
+    transform: translate(1px, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-bloom,
+  .fx-ring,
+  .fx-dame,
+  .fx-combo,
+  .fx-shake {
+    animation: none;
+    display: none;
+  }
+}

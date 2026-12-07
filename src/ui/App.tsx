@@ -17,6 +17,7 @@ import { outcomeOf } from '../progress/xp';
 import { ExerciseStore } from '../storage/exercises';
 import { exportGames, downloadText } from '../storage/export';
 import { PrefsStore, type Prefs } from '../storage/prefs';
+import { applyAudioSettings, startMusic } from '../audio/sfx';
 import { GardenStore, streak as gardenStreak, totalFlowers, type Garden, type Mission } from '../progress/garden';
 import { ReviewStore } from '../learn/review';
 import { CHAPTERS } from '../learn/curriculum';
@@ -170,6 +171,19 @@ export function App() {
   const [lessonsOpen, setLessonsOpen] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(() => prefsStore.get());
   const [garden, setGarden] = useState<Garden>(() => gardenStore.get());
+  // Sons : les réglages de l'appareil s'appliquent tout de suite ; la musique démarre au premier geste (règle des navigateurs).
+  useEffect(() => {
+    applyAudioSettings(prefs);
+    if (!prefs.music) return;
+    const go = () => startMusic();
+    window.addEventListener('pointerdown', go, { once: true });
+    window.addEventListener('keydown', go, { once: true });
+    startMusic();
+    return () => {
+      window.removeEventListener('pointerdown', go);
+      window.removeEventListener('keydown', go);
+    };
+  }, [prefs]);
   /** Change quand les parties ou les exercices enregistrés changent (analyse, synchro, exercice). */
   const [dataVersion, bumpData] = useReducer((n: number) => n + 1, 0);
   const backgroundAiRef = useRef<AiClient | null>(null);
@@ -1034,6 +1048,36 @@ export function App() {
       ),
     },
     {
+      id: 'sound',
+      title: 'Sons',
+      sub: 'Pose des pions, prises, dame.',
+      control: (
+        <span className={c('row')} style={{ gap: 10 }}>
+          <input type="range" min={0} max={100} value={prefs.fxVolume} aria-label="Volume des effets" onChange={(e) => updatePrefs({ ...prefs, fxVolume: Number(e.target.value) })} style={{ width: 90 }} />
+          <button type="button" role="switch" aria-checked={prefs.sound} aria-label="Sons" className={c(`tg${prefs.sound ? ' on' : ''}`)} onClick={() => updatePrefs({ ...prefs, sound: !prefs.sound })} />
+        </span>
+      ),
+    },
+    {
+      id: 'music',
+      title: 'Musique d’ambiance',
+      sub: 'Douce, générée en direct. Désactivée par défaut.',
+      control: (
+        <span className={c('row')} style={{ gap: 10 }}>
+          <input type="range" min={0} max={100} value={prefs.musicVolume} aria-label="Volume de la musique" onChange={(e) => updatePrefs({ ...prefs, musicVolume: Number(e.target.value) })} style={{ width: 90 }} />
+          <button type="button" role="switch" aria-checked={prefs.music} aria-label="Musique d’ambiance" className={c(`tg${prefs.music ? ' on' : ''}`)} onClick={() => updatePrefs({ ...prefs, music: !prefs.music })} />
+        </span>
+      ),
+    },
+    {
+      id: 'vibration',
+      title: 'Vibration',
+      sub: 'Une courte vibration à la prise et à la dame (téléphone).',
+      control: (
+        <button type="button" role="switch" aria-checked={prefs.vibration} aria-label="Vibration" className={c(`tg${prefs.vibration ? ' on' : ''}`)} onClick={() => updatePrefs({ ...prefs, vibration: !prefs.vibration })} />
+      ),
+    },
+    {
       id: 'account',
       title: signedIn ? 'Compte' : 'Compte (facultatif)',
       sub: signedIn ? `${cloud.state.email} · progression sauvegardée sur tous tes appareils.` : 'Sans compte, tout reste sur cet appareil. Un compte garde tes parties et les retrouve sur le téléphone.',
@@ -1284,6 +1328,9 @@ export function App() {
             <b>{settings.mode === 'ai' ? `Contre l’ordinateur · ${LEVELS[settings.level].label}` : gameTitle}</b>
           </div>
           <span className="game-sub">{gameSub}</span>
+          <button type="button" className={c('icb')} aria-label={prefs.sound ? 'Couper le son' : 'Remettre le son'} aria-pressed={!prefs.sound} style={{ opacity: prefs.sound ? 1 : 0.45 }} onClick={() => updatePrefs({ ...prefs, sound: !prefs.sound })}>
+            <V3Icon name="sound" />
+          </button>
         </div>
         <div className="m-players">
           <Players left={left} right={right} compact />
@@ -1311,6 +1358,7 @@ export function App() {
               overlay={overlay}
               marks={dangerSquares}
               arrows={boardArrows}
+              effectKey={view.history.length}
             />
           </section>
 

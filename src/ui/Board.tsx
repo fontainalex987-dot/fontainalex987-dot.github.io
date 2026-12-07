@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { playMoveEffects } from './boardFx';
 import flowerSrc from '../assets/fleur-seule.png';
 import pieceBlack from '../assets/piece-noir.png';
 import pieceGold from '../assets/piece-or.png';
@@ -27,6 +28,11 @@ export interface BoardProps {
   marks?: ReadonlyMap<number, string>;
   /** Flèches tracées sur le plateau (réponse dangereuse en rouge, coup plus sûr en vert). */
   arrows?: readonly BoardArrow[];
+  /**
+   * Active sons et animations (partie en cours) : nombre de demi-coups joués. Quand il augmente, le dernier coup
+   * (`lastMove`) est animé et sonorisé. Absent = plateau muet (analyse, leçons).
+   */
+  effectKey?: number;
 }
 
 export interface BoardArrow {
@@ -40,6 +46,16 @@ export function Board(props: BoardProps) {
   // Un écran peut masquer les numéros (leçons) ; le réglage du Profil les masque partout.
   const showNumbers = props.showNumbers && usePrefs().showNumbers;
   const lastSquares = new Set(lastMove ? lastMove.path : []);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ key: number; position: Position } | null>(null);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = { key: props.effectKey ?? -1, position };
+    if (props.effectKey === undefined || !before || props.effectKey <= before.key || !lastMove || !boardRef.current) return;
+    const promoted = Math.abs(before.position.board[lastMove.from]) === 1 && Math.abs(position.board[lastMove.to]) === 2;
+    playMoveEffects({ board: boardRef.current, frame: frameRef.current, move: lastMove, promoted });
+  }, [props.effectKey, position, lastMove]);
 
   const cells = [];
   for (let vr = 0; vr < 10; vr++) {
@@ -74,6 +90,7 @@ export function Board(props: BoardProps) {
           key={sq}
           type="button"
           className={classes.join(' ')}
+          data-sq={sq}
           style={style}
           onClick={() => props.onSquareClick(sq)}
           disabled={props.disabled}
@@ -103,10 +120,10 @@ export function Board(props: BoardProps) {
   }
 
   return (
-    <div className="board-frame">
+    <div className="board-frame" ref={frameRef}>
       <img className="corner-flower tl" src={flowerSrc} alt="" />
       <img className="corner-flower br" src={flowerSrc} alt="" />
-      <div className="board" role="grid" aria-label="Damier">
+      <div className="board" role="grid" aria-label="Damier" ref={boardRef}>
         {cells}
         {props.arrows && props.arrows.length > 0 && <ArrowLayer arrows={props.arrows} flipped={flipped} />}
       </div>
