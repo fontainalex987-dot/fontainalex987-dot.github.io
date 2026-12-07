@@ -1,7 +1,7 @@
 import { applyMove, generateMoves, isKing, parseFEN, parseMove, sideOf, type Move, type Position } from '../engine';
 import { isUnsupported, type MoveFacts, type Reason } from './analyze';
 import { piecesText } from './explain';
-import { liveVerdict, type LiveVerdict } from './thresholds';
+import { GOOD_LOSS, liveVerdict, type LiveVerdict } from './thresholds';
 
 /**
  * Coach en direct : après chaque coup du joueur en partie coachée, le moteur compare le coup
@@ -146,12 +146,15 @@ function goodFeedback(f: MoveFacts, r: Replayed | null, base: Pick<MoveFeedback,
   if (wins) {
     title = 'Bien vu';
     reason = `Tu gagnes ${piecesText(wins.pieces)}.`;
-  } else if (avoided) {
+  } else if (avoided && f.loss < GOOD_LOSS) {
+    // Seulement pour un coup vraiment juste, avec des formulations variées (pas de « prise évitée » à chaque coup).
     title = pick(GOOD_TITLES, f.played);
     reason =
-      avoided.traps === 1
-        ? 'Un autre coup laissait l’ordinateur te prendre des pions : tu l’as évité.'
-        : `${avoided.traps} autres coups laissaient l’ordinateur te prendre des pions : tu les as évités.`;
+      f.legalCount > 2 && avoided.traps >= f.legalCount - 1
+        ? 'C’était le seul coup qui ne lui donnait rien à prendre.'
+        : avoided.traps === 1
+          ? pick(['Un autre coup laissait l’ordinateur te prendre des pions : tu l’as évité.', 'Tu as vérifié sa réponse : un autre coup lui offrait une prise.'], f.fenBefore)
+          : pick([`${avoided.traps} autres coups laissaient l’ordinateur te prendre des pions : tu les as évités.`, `Bien vu : ${avoided.traps} coups sur ${f.legalCount} lui offraient une prise.`], f.fenBefore);
   } else if (f.verdict === 'best') {
     title = pick(GOOD_TITLES, f.played);
     reason = pick(['C’est le coup que l’ordinateur aurait joué.', 'L’ordinateur aurait joué la même chose.'], f.fenBefore);

@@ -864,6 +864,7 @@ export function App() {
         onSaveNote={saveClaudeNote}
         onReplay={(m) => replayPosition(analysisState.saved, m)}
         onExercise={(m) => startSession([exerciseFromMove(analysisState.saved, m)], `Coup ${m.moveNumber} de ta partie`)}
+        onJudge={judge}
       />
     );
   } else if (screen === 'home') {

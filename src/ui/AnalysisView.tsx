@@ -1,14 +1,28 @@
 import { useMemo, useState } from 'react';
-import guirlandeSrc from '../assets/guirlande.png';
 import { LEVELS } from '../ai/levels';
-import { toReview, wellPlayed, type GameAnalysis, type MoveAnalysis } from '../analysis/analyze';
+import { toReview, type GameAnalysis, type MoveAnalysis, type MoveFacts } from '../analysis/analyze';
 import { GAME_NOTE, GAME_PROMPT_LIMIT, gamePrompt, movePrompt } from '../analysis/claudePrompt';
-import { KEY_QUESTION, explainMove, goodLabel, goodValue, lossText } from '../analysis/explain';
+import { explainMove, lossText } from '../analysis/explain';
+import {
+  decisiveMoment,
+  dotTone,
+  goodMoveLabel,
+  goodMoveValue,
+  momentShort,
+  momentTitle,
+  momentWhy,
+  otherMistakes,
+  questionFor,
+  timeline,
+  wellPlayedMoves,
+} from '../analysis/review';
+import { countsForStats, gameXp } from '../progress/xp';
 import { applyMove, parseFEN, parseMove, type Position } from '../engine';
 import type { SavedGame } from '../storage/games';
 import { restore } from '../storage/games';
 import { Board } from './Board';
 import { ClaudeBox } from './ClaudeBox';
+import { GameReplay } from './GameReplay';
 import { Icon } from './icons';
 import { sideName } from './labels';
 
@@ -31,6 +45,8 @@ export interface AnalysisViewProps {
   onReplay: (m: MoveAnalysis) => void;
   /** S'entraîner tout de suite sur cette position (Académie). */
   onExercise: (m: MoveAnalysis) => void;
+  /** Juge un coup proposé pendant le rejeu (moteur). */
+  onJudge: (fen: string, move: string) => Promise<MoveFacts | null>;
 }
 
 type Moment = 'before' | 'played' | 'best';
@@ -65,13 +81,16 @@ function positionAt(m: MoveAnalysis, moment: Moment): Position {
 
 export function AnalysisView(props: AnalysisViewProps) {
   const { saved, analysis, progress, error, flipped } = props;
-  const good = useMemo(() => (analysis ? wellPlayed(analysis) : []), [analysis]);
+  const good = useMemo(() => (analysis ? wellPlayedMoves(analysis) : []), [analysis]);
   const review = useMemo(() => (analysis ? toReview(analysis) : []), [analysis]);
+  const decisive = useMemo(() => (analysis ? decisiveMoment(analysis) : null), [analysis]);
+  const others = useMemo(() => (analysis ? otherMistakes(analysis, decisive) : []), [analysis, decisive]);
+  const dots = useMemo(() => (analysis ? timeline(analysis) : []), [analysis]);
   const [selectedPly, setSelectedPly] = useState<number | null>(null);
   const [moment, setMoment] = useState<Moment>('before');
+  const [replaying, setReplaying] = useState(false);
 
-  const selected =
-    analysis?.moves.find((m) => m.ply === selectedPly) ?? review[0] ?? good[0] ?? null;
+  const selected = analysis?.moves.find((m) => m.ply === selectedPly) ?? decisive ?? review[0] ?? good[0] ?? null;
   const finalPosition = useMemo(() => {
     try {
       return restore(saved).position;
@@ -93,7 +112,7 @@ export function AnalysisView(props: AnalysisViewProps) {
     for (const sq of path) marks.set(sq, moment === 'played' && selected.played !== selected.best ? playedMark : 'mark-best');
   }
 
-  const select = (m: MoveAnalysis) => {
+  const select = (m: { ply: number }) => {
     setSelectedPly(m.ply);
     setMoment('before');
     // Sur téléphone, le plateau est au-dessus des listes : on remonte pour voir la position.
@@ -104,6 +123,12 @@ export function AnalysisView(props: AnalysisViewProps) {
   const s = analysis?.summary;
   const notes = saved.claudeNotes ?? {};
   const moveNote = selected ? notes[String(selected.ply)] : undefined;
+  const xp = countsForStats(saved) ? gameXp(saved) : null;
+  const isDecisive = selected !== null && decisive !== null && selected.ply === decisive.ply;
+  const selectedTone = selected ? dotTone(selected) : 'good';
+  // Étiquette du moment décisif sous la frise, placée sous son point.
+  const decisiveIndex = decisive ? dots.findIndex((d) => d.ply === decisive.ply) : -1;
+  const decisiveLeft = dots.length > 1 && decisiveIndex >= 0 ? Math.min(80, Math.max(20, (100 * decisiveIndex) / (dots.length - 1))) : 50;
 
   return (
     <div className="analysis">
@@ -112,231 +137,244 @@ export function AnalysisView(props: AnalysisViewProps) {
           <Icon name="back" size={18} color="#E8C676" />
           Retour au plateau
         </button>
-        <h1>ANALYSE DE LA PARTIE</h1>
-        <span className="an-sub">Où la partie a basculé</span>
-        <img className="an-garland" src={guirlandeSrc} alt="" />
+        <h1>Bilan de la partie</h1>
+        <span className="an-sub">Où ça a basculé, et ce qu’il faut retenir</span>
       </header>
 
-      <div className="an-body">
-        <div className="an-board">
-          <Board
-            position={position}
-            selectedPath={[]}
-            targets={NO_SQUARES}
-            pendingCaptures={NO_SQUARES}
-            mustCaptureFrom={NO_SQUARES}
-            hintSquare={null}
-            lastMove={null}
-            flipped={flipped}
-            showNumbers
-            disabled
-            onSquareClick={() => {}}
-            marks={marks}
-          />
-          {selected && (
-            <div className="an-moments" role="group" aria-label="Position affichée">
-              <button type="button" aria-pressed={moment === 'before'} onClick={() => setMoment('before')}>
-                Avant le coup
-              </button>
-              <button type="button" aria-pressed={moment === 'played'} onClick={() => setMoment('played')}>
-                Après {selected.played}
-              </button>
-              {selected.best !== selected.played && (
-                <button type="button" aria-pressed={moment === 'best'} onClick={() => setMoment('best')}>
-                  Après {selected.best}
-                </button>
-              )}
-            </div>
-          )}
-          {selected && selected.best !== selected.played && (
-            <p className="an-legend">
-              <span className={`dot played ${isReview ? 'bad' : ''}`} /> coup joué <span className="dot best" /> meilleur coup
-            </p>
-          )}
+      <section className="an-card an-result">
+        <div className="an-result-main">
+          <span className={`an-result-label tone-${result.tone}`}>{result.label}</span>
+          <span className="an-meta">{metaLine(saved)}</span>
         </div>
+        <div className="an-stats">
+          <div className="an-stat">
+            <strong className={s && s.instinctive > 0 ? 'tone-loss' : ''}>{s ? s.instinctive : '–'}</strong>
+            <span>coup{s && s.instinctive > 1 ? 's' : ''} à revoir</span>
+          </div>
+          <div className="an-stat">
+            <strong className="tone-win">{s && s.analyzed ? `${s.accuracy} %` : '–'}</strong>
+            <span>coups solides</span>
+          </div>
+          <div className="an-stat" title={xp === null ? 'Seules les parties terminées contre l’ordinateur rapportent de l’XP.' : 'Calculée par le serveur à la synchronisation.'}>
+            <strong>{xp === null ? '–' : `+${xp}`}</strong>
+            <span>XP gagnés</span>
+          </div>
+        </div>
+      </section>
 
-        <div className="an-col">
-          <section className="an-card">
-            <h2>Résultat</h2>
-            <div className="an-result">
-              <div className="an-result-main">
-                <span className={`an-result-label tone-${result.tone}`}>{result.label}</span>
-                <span className="an-meta">{metaLine(saved)}</span>
-              </div>
-              <div className="an-stats">
-                <div className="an-stat">
-                  <strong>{s ? s.instinctive : '–'}</strong>
-                  <span>coup{s && s.instinctive > 1 ? 's' : ''} trop rapide{s && s.instinctive > 1 ? 's' : ''}</span>
-                </div>
-                <div className="an-stat">
-                  <strong>{s && s.analyzed ? `${s.accuracy} %` : '–'}</strong>
-                  <span>coups justes</span>
-                </div>
-                <div className="an-stat">
-                  <strong>{s ? s.analyzed : '–'}</strong>
-                  <span>coups comptés</span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {!analysis && (
-            <section className="an-card an-pending">
-              {error ? (
-                <p className="tone-loss">Analyse impossible : {error}</p>
-              ) : (
-                <>
-                  <p>
-                    L’ordinateur rejoue ta partie et compare chacun de tes coups au meilleur coup qu’il trouve…
-                  </p>
-                  <div className="an-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress?.total ?? 1} aria-valuenow={progress?.done ?? 0}>
-                    <span style={{ width: `${progress && progress.total ? (100 * progress.done) / progress.total : 0}%` }} />
-                  </div>
-                  <p className="an-meta">
-                    {progress ? `${progress.done} / ${progress.total} coups` : 'Préparation…'}
-                  </p>
-                </>
-              )}
-            </section>
-          )}
-
-          {analysis && review.length > 0 && (
-            <section className="an-card an-claude">
-              <h2>Bilan avec Claude</h2>
-              {!notes[GAME_NOTE] && (
-                <p className="an-meta">
-                  Une fois par partie : l’appli prépare un texte avec {review.length > 1 ? `tes ${Math.min(review.length, GAME_PROMPT_LIMIT)} coups` : 'ton coup'} à revoir, tu le colles dans ta conversation Claude. Gratuit, sans clé ni abonnement en plus.
-                </p>
-              )}
-              <ClaudeBox
-                askLabel="Copier le bilan pour Claude"
-                prompt={() => gamePrompt(saved, analysis, result.label.toLowerCase())}
-                note={notes[GAME_NOTE]}
-                onSave={(text) => props.onSaveNote(GAME_NOTE, text)}
+      {analysis && dots.length > 0 && (
+        <section className="an-card an-timeline">
+          <div className="an-timeline-head">
+            <h2>Comment la partie s’est jouée</h2>
+            <span className="an-meta">1 point = 1 de tes coups</span>
+            {review.length > 0 && !replaying && (
+              <button type="button" className="gold-btn an-replay-btn" onClick={() => setReplaying(true)}>
+                Rejeu : trouve les bons coups
+              </button>
+            )}
+          </div>
+          <div className="an-dots" role="list">
+            {dots.map((d) => (
+              <button
+                key={d.ply}
+                type="button"
+                role="listitem"
+                className={`an-dot d-${d.tone} ${selected?.ply === d.ply ? 'current' : ''} ${decisive?.ply === d.ply ? 'decisive' : ''}`}
+                title={`Coup ${d.moveNumber}`}
+                aria-label={`Coup ${d.moveNumber} : ${TONE_FR[d.tone]}`}
+                onClick={() => {
+                  setReplaying(false);
+                  select(d);
+                }}
               />
-            </section>
-          )}
+            ))}
+          </div>
+          <div className="an-dots-labels">
+            <span>Coup {dots[0].moveNumber}</span>
+            {decisive && (
+              <span className="an-dots-decisive" style={{ left: `${decisiveLeft}%` }}>
+                Coup {decisive.moveNumber} · {momentShort(decisive)}
+              </span>
+            )}
+            <span>Coup {dots[dots.length - 1].moveNumber}</span>
+          </div>
+        </section>
+      )}
 
-          {analysis && (
-            <div className="an-lists">
-              <section className="an-card">
-                <h2>Bien joué</h2>
-                {good.length === 0 ? (
-                  <p className="an-empty">Aucun coup marquant cette fois.</p>
+      {replaying && analysis ? (
+        <GameReplay saved={saved} analysis={analysis} flipped={flipped} onJudge={props.onJudge} onExit={() => setReplaying(false)} />
+      ) : (
+        <div className="an-grid">
+          <div className="an-board">
+            <Board
+              position={position}
+              selectedPath={[]}
+              targets={NO_SQUARES}
+              pendingCaptures={NO_SQUARES}
+              mustCaptureFrom={NO_SQUARES}
+              hintSquare={null}
+              lastMove={null}
+              flipped={flipped}
+              showNumbers
+              disabled
+              onSquareClick={() => {}}
+              marks={marks}
+            />
+            {selected && (
+              <div className="an-moments" role="group" aria-label="Position affichée">
+                <button type="button" aria-pressed={moment === 'before'} onClick={() => setMoment('before')}>
+                  Avant le coup
+                </button>
+                <button type="button" aria-pressed={moment === 'played'} onClick={() => setMoment('played')}>
+                  Après {selected.played}
+                </button>
+                {selected.best !== selected.played && (
+                  <button type="button" aria-pressed={moment === 'best'} onClick={() => setMoment('best')}>
+                    Après {selected.best}
+                  </button>
+                )}
+              </div>
+            )}
+            {selected && selected.best !== selected.played && (
+              <p className="an-legend">
+                <span className={`dot played ${isReview ? 'bad' : ''}`} /> coup joué <span className="dot best" /> meilleur coup
+              </p>
+            )}
+          </div>
+
+          <div className="an-col">
+            {!analysis && (
+              <section className="an-card an-pending">
+                {error ? (
+                  <p className="tone-loss">Analyse impossible : {error}</p>
                 ) : (
-                  <div className="an-rows">
-                    {good.map((m) => (
-                      <button
-                        type="button"
-                        key={m.ply}
-                        className={`an-row good ${selected?.ply === m.ply ? 'current' : ''}`}
-                        onClick={() => select(m)}
-                      >
-                        <span className="an-num">{m.moveNumber}</span>
-                        <span className="an-row-text">
-                          <span>
-                            Joué : <b>{m.played}</b>
-                          </span>
-                          <span className="an-row-sub">{goodLabel(m)}</span>
-                        </span>
-                        {goodValue(m) && <span className="an-chip good">{goodValue(m)}</span>}
-                      </button>
-                    ))}
-                  </div>
+                  <>
+                    <p>L’ordinateur rejoue ta partie et compare chacun de tes coups au meilleur coup qu’il trouve…</p>
+                    <div className="an-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress?.total ?? 1} aria-valuenow={progress?.done ?? 0}>
+                      <span style={{ width: `${progress && progress.total ? (100 * progress.done) / progress.total : 0}%` }} />
+                    </div>
+                    <p className="an-meta">{progress ? `${progress.done} / ${progress.total} coups` : 'Préparation…'}</p>
+                  </>
                 )}
               </section>
-              <section className="an-card">
-                <h2>À revoir</h2>
-                {review.length === 0 ? (
-                  <p className="an-empty">Aucun coup joué trop vite. Bravo !</p>
-                ) : (
-                  <div className="an-rows">
-                    {review.map((m) => (
-                      <button
-                        type="button"
-                        key={m.ply}
-                        className={`an-row bad ${selected?.ply === m.ply ? 'current' : ''}`}
-                        onClick={() => select(m)}
-                      >
-                        <span className="an-num">{m.moveNumber}</span>
-                        <span className="an-row-text">
-                          <span>
-                            Joué : <b>{m.played}</b>
-                          </span>
-                          <span className="an-row-sub">Meilleur : {m.best}</span>
-                        </span>
-                        <span className="an-chip bad">{lossText(m.loss)}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </div>
-          )}
+            )}
 
-          {analysis && selected && (
-            <section className="an-card an-explain">
-              <h2>Explication</h2>
-              <div className="an-explain-head">
-                <span className="an-badge">
-                  <Icon name="coach" size={18} color="#E8C676" />
-                </span>
-                <span>
-                  {moveNote ? 'Explication de Claude' : 'Le coach'} · coup {selected.moveNumber}
+            {analysis && selected && (
+              <section className={`an-card an-moment t-${selectedTone}`}>
+                <span className="an-moment-label">
+                  <span className="an-moment-dot" aria-hidden="true" />
+                  {isDecisive ? 'Moment décisif' : TONE_FR[selectedTone]} · coup {selected.moveNumber}
                   {saved.mode === 'pvp' ? ` (${sideName(selected.side)})` : ''}
                 </span>
-              </div>
-              {explainMove(selected).map((line, i) => (
-                <p key={i}>{line}</p>
-              ))}
-              {isReview && (
-                <p>
-                  <b className="tone-tip">Question à te poser avant chaque coup :</b> {KEY_QUESTION.charAt(0).toLowerCase() + KEY_QUESTION.slice(1)}
-                </p>
-              )}
-              {isReview && (
-                <ClaudeBox
-                  key={selected.ply}
-                  askLabel="Expliquer ce coup avec Claude"
-                  prompt={() => movePrompt(saved, selected)}
-                  note={moveNote}
-                  onSave={(text) => props.onSaveNote(String(selected.ply), text)}
-                />
-              )}
-              <div className="an-actions">
-                <button type="button" className="gold-btn" onClick={() => props.onReplay(selected)} title="Nouvelle partie contre l’ordinateur depuis la position d’avant ce coup">
-                  Rejouer cette position
-                </button>
-                <button
-                  type="button"
-                  className="gold-btn"
-                  onClick={() => props.onExercise(selected)}
-                  disabled={!isReview}
-                  title={isReview ? "Trouver le bon coup dans cette position (il est aussi dans l’Académie)" : "Seuls les coups à revoir deviennent des exercices"}
-                >
-                  En faire un exercice
-                </button>
-              </div>
-              <span className="an-note">
-                {moveNote ? 'Réponse de Claude recollée par toi ; les suites de coups viennent de l’ordinateur.' : 'Analyse faite par l’ordinateur.'}
-              </span>
-            </section>
-          )}
+                <h2 className="an-moment-title">{momentTitle(selected)}</h2>
+                {moveNote ? (
+                  explainMove(selected).map((line, i) => <p key={i}>{line}</p>)
+                ) : (
+                  <p>{momentWhy(selected)}</p>
+                )}
+                {isReview && (
+                  <p className="an-moment-question">
+                    <b>À retenir :</b> {questionFor(selected)}
+                  </p>
+                )}
+                <div className="an-actions">
+                  <button type="button" className="gold-btn" onClick={() => props.onReplay(selected)} title="Nouvelle partie contre l’ordinateur depuis la position d’avant ce coup">
+                    Rejouer cette position
+                  </button>
+                  <button
+                    type="button"
+                    className="gold-btn"
+                    onClick={() => props.onExercise(selected)}
+                    disabled={!isReview}
+                    title={isReview ? 'Trouver le bon coup dans cette position (il est aussi dans l’Académie)' : 'Seuls les coups à revoir deviennent des exercices'}
+                  >
+                    En faire un exercice
+                  </button>
+                </div>
+                {isReview && (
+                  <ClaudeBox
+                    key={selected.ply}
+                    askLabel="Expliquer ce coup avec Claude"
+                    prompt={() => movePrompt(saved, selected)}
+                    note={moveNote}
+                    onSave={(text) => props.onSaveNote(String(selected.ply), text)}
+                  />
+                )}
+                <span className="an-note">
+                  {moveNote ? 'Réponse de Claude recollée par toi ; les suites de coups viennent de l’ordinateur.' : 'Analyse faite par l’ordinateur.'}
+                </span>
+              </section>
+            )}
 
-          {analysis && !selected && (
-            <section className="an-card">
-              <p className="an-empty">
-                {analysis.moves.length === 0
-                  ? 'Aucun coup à analyser dans cette partie.'
-                  : 'Rien à signaler : tous tes coups étaient justes ou forcés.'}
-              </p>
-              <button type="button" className="start-btn" onClick={props.onNewGame}>
-                Nouvelle partie
-              </button>
+            {analysis && !selected && (
+              <section className="an-card">
+                <p className="an-empty">
+                  {analysis.moves.length === 0 ? 'Aucun coup à analyser dans cette partie.' : 'Rien à signaler : tous tes coups étaient justes ou forcés.'}
+                </p>
+                <button type="button" className="start-btn" onClick={props.onNewGame}>
+                  Nouvelle partie
+                </button>
+              </section>
+            )}
+
+            {analysis && review.length > 0 && (
+              <section className="an-card an-claude">
+                <h2>Bilan avec Claude</h2>
+                {!notes[GAME_NOTE] && (
+                  <p className="an-meta">
+                    Une fois par partie : l’appli prépare un texte avec {review.length > 1 ? `tes ${Math.min(review.length, GAME_PROMPT_LIMIT)} coups` : 'ton coup'} à revoir, tu le colles dans ta conversation Claude. Gratuit, sans clé ni abonnement en plus.
+                  </p>
+                )}
+                <ClaudeBox
+                  askLabel="Copier le bilan pour Claude"
+                  prompt={() => gamePrompt(saved, analysis, result.label.toLowerCase())}
+                  note={notes[GAME_NOTE]}
+                  onSave={(text) => props.onSaveNote(GAME_NOTE, text)}
+                />
+              </section>
+            )}
+          </div>
+
+          {analysis && (
+            <section className="an-card an-side">
+              <h2>Ce que tu as bien joué</h2>
+              {good.length === 0 ? (
+                <p className="an-empty">Pas de coup marquant cette fois.</p>
+              ) : (
+                <div className="an-rows">
+                  {good.map((m, i) => (
+                    <button type="button" key={m.ply} className={`an-row good ${selected?.ply === m.ply ? 'current' : ''}`} onClick={() => select(m)}>
+                      <span className="an-num">{m.moveNumber}</span>
+                      <span className="an-row-text">
+                        {m.played} · {goodMoveLabel(m, i)}
+                      </span>
+                      {goodMoveValue(m) && <span className="an-chip good" title="Pièces sauvées ou gagnées">{goodMoveValue(m)}</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <h2>{decisive ? 'À revoir aussi' : 'À revoir'}</h2>
+              {others.length === 0 ? (
+                <p className="an-empty">{decisive ? 'Rien d’autre : concentre-toi sur le moment décisif.' : 'Aucun coup joué trop vite. Bravo !'}</p>
+              ) : (
+                <div className="an-rows">
+                  {others.map((m) => (
+                    <button type="button" key={m.ply} className={`an-row bad ${selected?.ply === m.ply ? 'current' : ''}`} onClick={() => select(m)}>
+                      <span className="an-num">{m.moveNumber}</span>
+                      <span className="an-row-text">
+                        {m.played} · meilleur : {m.best}
+                      </span>
+                      <span className="an-chip bad">{lossText(m.loss).replace(' pion', '')}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </section>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }
+
+const TONE_FR = { good: 'bon', check: 'à vérifier', error: 'erreur', forced: 'coup forcé' } as const;

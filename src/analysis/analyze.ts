@@ -362,12 +362,12 @@ export function summarize(moves: readonly MoveAnalysis[]): AnalysisSummary {
   };
 }
 
-/** « Bien joué » : coups justes ou corrects qui ont évité une prise adverse ou gagné du matériel (les plus marquants d'abord). */
+/** « Bien joué » : coups justes (pas seulement corrects) qui ont évité une prise adverse ou gagné du matériel (les plus marquants d'abord). */
 export function wellPlayed(analysis: GameAnalysis, limit = 5): MoveAnalysis[] {
   const weight = (m: MoveAnalysis) =>
     m.reasons.reduce((w, r) => (r.code === 'avoided-capture' || r.code === 'wins-material' ? w + r.pieces : w), 0);
   return analysis.moves
-    .filter((m) => m.verdict !== 'forced' && m.loss < OK_LOSS && weight(m) > 0)
+    .filter((m) => isGood(m) && weight(m) > 0)
     .sort((a, b) => weight(b) - weight(a) || a.ply - b.ply)
     .slice(0, limit);
 }

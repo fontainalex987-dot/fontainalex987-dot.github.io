@@ -1232,7 +1232,7 @@ h2 {
 .analysis {
   position: relative;
   z-index: 1;
-  --board: min(460px, calc(100vh - 220px), calc(100vw - 72px - 48px - 560px));
+  --board: min(460px, calc(100vh - 400px), calc(100vw - 72px - 48px - 32px - 300px - 380px));
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -2849,4 +2849,259 @@ h2 {
   border-radius: 22px;
   font-size: 13px;
   padding: 0 6px;
+}
+
+/* ============ Bilan de la partie (V2) ============ */
+.an-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+.an-header h1 {
+  letter-spacing: 0.04em;
+}
+.an-timeline-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.an-replay-btn {
+  margin-left: auto;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 19px;
+  font-size: 13px;
+}
+.an-dots {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+}
+.an-dot {
+  --v: var(--success);
+  width: 12px;
+  height: 12px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--v);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.an-dot.d-check {
+  --v: var(--gold-2);
+}
+.an-dot.d-error {
+  --v: var(--danger);
+}
+.an-dot.d-forced {
+  --v: var(--text-3);
+  opacity: 0.55;
+}
+.an-dot.decisive {
+  transform: scale(1.45);
+}
+.an-dot.current {
+  outline: 2px solid var(--gold-3);
+  outline-offset: 3px;
+}
+.an-dot:hover {
+  transform: scale(1.3);
+}
+.an-dots-labels {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  min-height: 16px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.an-dots-decisive {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  color: var(--danger);
+  white-space: nowrap;
+}
+.an-moment {
+  --v: var(--gold-3);
+}
+.an-moment.t-good {
+  --v: var(--success);
+}
+.an-moment.t-check {
+  --v: var(--gold-2);
+}
+.an-moment.t-error {
+  --v: var(--danger);
+}
+.an-moment.t-forced {
+  --v: var(--text-3);
+}
+.an-moment-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--v, var(--gold-3));
+}
+.an-moment-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--v);
+  flex: none;
+}
+.an-card h2.an-moment-title {
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: 700;
+  color: var(--text);
+}
+.an-card h2.an-moment-title.tone-win {
+  color: var(--success);
+}
+.an-moment p,
+.an-replay-panel p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.an-moment-question b {
+  color: var(--danger);
+}
+.an-side .an-rows {
+  max-height: none;
+}
+.an-side h2 + .an-rows,
+.an-side h2 + .an-empty {
+  margin-top: -2px;
+}
+.an-side .an-row-text {
+  line-height: 1.3;
+}
+.an-replay {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.an-replay-panel .start-btn {
+  height: 44px;
+  font-size: 14px;
+}
+.an-replay-panel .an-actions > * {
+  flex: 1;
+  width: auto;
+  white-space: nowrap;
+  padding: 0 14px;
+}
+.an-replay-panel > .gold-btn {
+  height: 44px;
+  align-self: flex-start;
+  padding: 0 18px;
+}
+.an-replay-exit {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+@media (max-width: 1199px) {
+  .an-grid,
+  .an-replay {
+    grid-template-columns: 1fr;
+  }
+  .an-replay-btn {
+    margin-left: 0;
+    width: 100%;
+  }
+  .an-dots {
+    gap: 1px;
+  }
+  .an-dot {
+    width: 9px;
+    height: 9px;
+  }
+  .an-card h2.an-moment-title {
+    font-size: 19px;
+  }
+}
+.an-card.an-result {
+  flex-direction: row;
+  align-items: center;
+  padding: 14px 18px;
+}
+.an-card.an-result .an-result-main {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 18px;
+}
+.an-card.an-result .an-result-label {
+  font-size: 34px;
+}
+.an-card.an-result .an-stats {
+  flex: none;
+  margin-left: auto;
+}
+.an-card.an-result .an-stat {
+  flex: none;
+  min-width: 112px;
+  padding: 8px 14px;
+}
+.an-card.an-result .an-stat strong.tone-win {
+  color: var(--success);
+}
+.an-card.an-result .an-stat strong.tone-loss {
+  color: var(--danger);
+}
+@media (max-width: 1199px) {
+  .an-card.an-result,
+  .an-card.an-result .an-result-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .an-card.an-result .an-result-label {
+    font-size: 26px;
+  }
+  .an-card.an-result .an-stats {
+    margin-left: 0;
+  }
+  .an-card.an-result .an-stat {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 6px;
+  }
+}
+@media (max-width: 700px) {
+  /* Téléphone : la frise passe à la ligne au lieu de déborder, l'étiquette du moment décisif a sa ligne. */
+  .an-dots {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px 5px;
+  }
+  .an-dot {
+    width: 11px;
+    height: 11px;
+  }
+  .an-dots-labels {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .an-dots-decisive {
+    position: static;
+    transform: none;
+    order: 3;
+    width: 100%;
+  }
 }

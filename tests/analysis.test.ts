@@ -113,7 +113,7 @@ describe('analyse d’une partie', () => {
   });
 
   it('classe « bien joué » et « à revoir »', () => {
-    const analysis = analyzeGame(HANGING, ['32-27', '5-10', '27-21', '23-28'], { ...OPTS, sides: [WHITE] });
+    const analysis = analyzeGame(HANGING, ['32-27', '5-10', '27-21', '23-28'], { maxDepth: 6, minDepth: 4, sides: [WHITE] });
     expect(wellPlayed(analysis).map((m) => m.played)).toContain('32-27');
     expect(toReview(analysis).every((m) => m.verdict === 'instinctive')).toBe(true);
   });
